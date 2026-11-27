@@ -14,6 +14,7 @@ pub type Money = i128;
 pub type Qty = i128;
 
 /// Micro-units per whole unit. Lean: `qtyScale`.
+// Spec: MOD-1
 pub const QTY_SCALE: i128 = 1_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +44,7 @@ impl Pool {
     pub const EMPTY: Pool = Pool { qty: 0, cost: 0 };
 
     /// Lean: `Pool.costOf` (gennemsnitsmetoden).
+    // Spec: REA-1, REA-2
     pub fn cost_of(&self, q: Qty) -> Money {
         if self.qty <= q {
             self.cost
@@ -62,12 +64,14 @@ impl Pool {
     }
 
     /// Lean: `Pool.adjust`.
+    // Spec: CA-5
     pub fn adjust(&self, q: Qty) -> Pool {
         Pool { qty: self.qty + q, cost: self.cost }
     }
 }
 
 /// Lean: `marketValue`.
+// Spec: MOD-4
 pub fn market_value(q: Qty, price: Money) -> Money {
     (q * price).div_euclid(QTY_SCALE)
 }
@@ -90,6 +94,7 @@ impl Acc {
 }
 
 /// Lean: `step`.
+// Spec: REA-4
 pub fn step(a: Acc, t: &Trade) -> Acc {
     match *t {
         Trade::Buy { qty, amount } => Acc {
@@ -114,11 +119,13 @@ pub fn run_trades<'a>(p: Pool, ts: impl IntoIterator<Item = &'a Trade>) -> Acc {
 }
 
 /// Lean: `growth`.
+// Spec: RET-1
 pub fn growth(v_start: Money, v_end: Money, a: &Acc) -> Money {
     v_end + a.proceeds - v_start - a.purchases
 }
 
 /// Lean: `lagerGain`.
+// Spec: LAG-1
 pub fn lager_gain(v_start: Money, v_end: Money, a: &Acc) -> Money {
     growth(v_start, v_end, a)
 }
@@ -147,6 +154,7 @@ pub struct YearResult {
 }
 
 /// Lean: `valueAt`. Uses the first price for the year, like `List.lookup`.
+// Spec: MOD-5, MOD-6
 pub fn value_at(prices: &[(i32, Money)], y: i32, q: Qty) -> Option<Money> {
     if q == 0 {
         Some(0)
@@ -156,6 +164,7 @@ pub fn value_at(prices: &[(i32, Money)], y: i32, q: Qty) -> Option<Money> {
 }
 
 /// Lean: `analyseYear`.
+// Spec: LAG-2, REA-5, REA-6
 pub fn analyse_year(i: &Instrument, y: i32, p: Pool) -> YearResult {
     let a = run_trades(p, i.trades.iter().filter(|(ty, _)| *ty == y).map(|(_, t)| t));
     let v_start = value_at(&i.prices, y - 1, p.qty);
@@ -207,6 +216,7 @@ pub enum PEvent {
 
 /// Lean: `alloc`. Splits cost `c` over legs by quantity; the last leg takes the
 /// remainder.
+// Spec: CA-4
 pub fn alloc(c: Money, total: Qty, legs: &[(String, Qty)]) -> Vec<(String, Qty, Money)> {
     let mut out = Vec::with_capacity(legs.len());
     let (mut c, mut total) = (c, total);
@@ -246,6 +256,7 @@ impl RState {
 
 /// Lean: `resolve` (with `resolveEvent` and `takeOut`). Turns portfolio events into
 /// per-instrument trades, in order.
+// Spec: CA-3
 pub fn resolve(events: &[PEvent]) -> Vec<(String, i32, Trade)> {
     let mut s = RState::default();
     for e in events {
@@ -304,6 +315,7 @@ mod tests {
         }
     }
 
+    // Spec: REA-1, REA-4
     #[test]
     fn realisation_example() {
         let r = analyse(&sample(Regime::Realisation), 2023..=2025);
@@ -312,6 +324,7 @@ mod tests {
         assert_eq!(r[2].value_end, None);
     }
 
+    // Spec: LAG-1, LAG-2
     #[test]
     fn lager_example() {
         let r = analyse(&sample(Regime::Lager), 2023..=2025);
@@ -320,6 +333,7 @@ mod tests {
         assert_eq!(r[2].lager, None);
     }
 
+    // Spec: CA-3, CA-5
     #[test]
     fn exchange_moves_cost_then_split() {
         let events = vec![
@@ -334,6 +348,7 @@ mod tests {
         assert_eq!(r[1].1[1].pool, Pool { qty: 10 * QTY_SCALE, cost: 100_000 });
     }
 
+    // Spec: CA-4
     #[test]
     fn alloc_conserves() {
         let legs = vec![("A".to_string(), 3), ("B".to_string(), 3), ("C".to_string(), 3)];

@@ -28,6 +28,7 @@ pub struct Positivliste {
 
 /// Structural ISIN check: 2 letters, 9 alphanumerics, 1 check digit, and a valid
 /// Luhn checksum over the expanded digits.
+// Spec: POS-2
 pub fn is_isin(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 12
@@ -60,6 +61,7 @@ fn cell_text(c: &Data) -> String {
     }
 }
 
+// Spec: POS-1, POS-4
 pub fn parse(bytes: Vec<u8>) -> Result<BTreeMap<String, PositivEntry>, String> {
     let mut wb = open_workbook_auto_from_rs(Cursor::new(bytes))
         .map_err(|e| format!("Could not read the spreadsheet: {e}"))?;
@@ -110,6 +112,7 @@ pub fn parse(bytes: Vec<u8>) -> Result<BTreeMap<String, PositivEntry>, String> {
 mod tests {
     use super::*;
 
+    // Spec: POS-2
     #[test]
     fn isin_checksum() {
         assert!(is_isin("IE00B4L5Y983"));

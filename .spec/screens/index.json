@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Screens",
+  "summary": "What the app shows, and where.",
+  "order": 5,
+  "requirements": [
+    {
+      "id": "UI-1",
+      "text": "The app has four sections: Overview, Holdings, Ledger and Data."
+    },
+    {
+      "id": "UI-2",
+      "text": "The header picks the account every section shows, and the choice is remembered on the device."
+    },
+    {
+      "id": "UI-3",
+      "text": "On narrow screens the sections are in a bar at the bottom."
+    },
+    {
+      "id": "UI-4",
+      "text": "Light and dark themes follow the system."
+    },
+    {
+      "id": "UI-5",
+      "text": "Until a transaction is imported only Data can be opened, with a welcome."
+    }
+  ]
+}

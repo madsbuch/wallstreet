@@ -7,6 +7,7 @@ export type Classification = "realisation" | "lager" | "lagerAktie" | "lagerKapi
 export type ClassificationSource = "account" | "override" | "positivliste" | "default";
 export type DepotKind = "frit" | "aktiesparekonto" | "ratepension" | "livrente" | "aldersopsparing" | "excluded";
 
+// Spec: ACC-1
 export const DEPOT_KIND_LABEL: Record<DepotKind, string> = {
   frit: "Frit depot",
   aktiesparekonto: "Aktiesparekonto",
@@ -68,6 +69,7 @@ export interface FxNeed {
   year: number;
   rows: number;
   unconverted: number;
+  referenceRate: number | null;
   ledgerRate: number | null;
   manualRate: number | null;
 }
@@ -219,6 +221,8 @@ export const api = {
     invoke<void>("set_fx_rate", { currency, year, rate }),
   setTransferCost: (key: string, cost: number | null) => invoke<void>("set_transfer_cost", { key, cost }),
   updateMarketPrices: () => invoke<PriceUpdate>("update_market_prices"),
+  /** ECB reference rates for every currency and year the ledger needs. */
+  fetchFxRates: () => invoke<{ currencies: string[]; days: number }>("fetch_fx_rates"),
   setSymbol: (isin: string, symbol: string | null) => invoke<void>("set_symbol", { isin, symbol }),
   clearTransactions: () => invoke<void>("clear_transactions"),
 };

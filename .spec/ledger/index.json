@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Ledger",
+  "summary": "The transactions everything is computed from, imported from Nordnet.",
+  "order": 1,
+  "description": "Nordnet's transaction export is the record of what was bought, sold, received and moved. The app keeps one ledger of all imported rows, across all depots.",
+  "requirements": [
+    {
+      "id": "LED-1",
+      "text": "Nordnet's transaction export is the only source of transactions, dividends, dividend tax, corporate actions and currency exchanges."
+    },
+    {
+      "id": "LED-2",
+      "text": "Importing adds new rows and updates changed ones, matched by depot and Nordnet's transaction id; a row imported twice is counted once."
+    },
+    {
+      "id": "LED-3",
+      "text": "A row without a transaction id is matched by a hash of its contents."
+    },
+    {
+      "id": "LED-4",
+      "text": "Every import is recorded with its file name, time, number of rows, and how many were new or updated."
+    },
+    {
+      "id": "LED-5",
+      "text": "Removing all transactions keeps prices, account types, tax treatments, symbols and the positivliste."
+    }
+  ]
+}

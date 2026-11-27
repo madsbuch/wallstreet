@@ -1,0 +1,47 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Overview",
+  "summary": "The answer: each year's return, split by regime.",
+  "order": 1,
+  "requirements": [
+    {
+      "id": "OVR-1",
+      "text": "For a chosen year the overview shows the return, the price growth and the dividends that make it up.",
+      "related": [
+        "#RET-4"
+      ]
+    },
+    {
+      "id": "OVR-2",
+      "text": "In a frit depot it splits the return into lager under aktieindkomst, lager under kapitalindkomst, realised gains, the change in unrealised gains, and dividends."
+    },
+    {
+      "id": "OVR-3",
+      "text": "In an aktiesparekonto or pension account it splits the return into lager and dividends."
+    },
+    {
+      "id": "OVR-4",
+      "text": "A part's share of the return is shown only when it is between 0 and 100 percent."
+    },
+    {
+      "id": "OVR-5",
+      "text": "A year that misses a price names the holdings that need one and leads to Holdings.",
+      "history": [
+        {
+          "version": 1,
+          "text": "A year that misses a price says how many holdings need one and leads to Holdings.",
+          "reason": "A count didn't say which holding left the year's lager figures unknown; one missing price is enough to do that.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2,
+      "related": [
+        "#MOD-6"
+      ]
+    },
+    {
+      "id": "OVR-6",
+      "text": "A table lists every year's figures."
+    }
+  ]
+}

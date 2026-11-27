@@ -1,0 +1,52 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Tax model",
+  "summary": "How each instrument's figures for a year are computed.",
+  "order": 3,
+  "description": "The model splits an instrument's yearly change in value by tax regime. It is exact to the øre, so its figures can be checked by hand.",
+  "requirements": [
+    {
+      "id": "MOD-1",
+      "text": "Money is whole øre and quantities are whole millionths of a unit (`model.qty-scale` per unit); all arithmetic is exact integer arithmetic, and division rounds down (Euclidean)."
+    },
+    {
+      "id": "MOD-2",
+      "text": "In a frit depot an instrument on the positivliste is lager-taxed under aktieindkomst, and any other is taxed on realisation under aktieindkomst.",
+      "related": [
+        "ledger/positivliste"
+      ]
+    },
+    {
+      "id": "MOD-3",
+      "text": "The user can set an instrument's treatment to realisation, lager under aktieindkomst or lager under kapitalindkomst, overriding the automatic one."
+    },
+    {
+      "id": "MOD-4",
+      "text": "Market value is units times the price per whole unit, rounded down to the øre."
+    },
+    {
+      "id": "MOD-5",
+      "text": "A holding of zero units is worth zero, with or without a price."
+    },
+    {
+      "id": "MOD-6",
+      "text": "A figure that needs a missing price is unknown, not zero, and its year lists the instruments that need one."
+    },
+    {
+      "id": "MOD-7",
+      "text": "Years run from the first year with a transaction to the current year, which is valued at the latest price.",
+      "related": [
+        "#PRC-8"
+      ]
+    }
+  ],
+  "values": [
+    {
+      "id": "model.qty-scale",
+      "type": "number",
+      "value": 1000000,
+      "unit": "per unit",
+      "description": "Quantities are counted in this many parts of a unit."
+    }
+  ]
+}

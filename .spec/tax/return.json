@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Return",
+  "summary": "A year's return, split by tax regime.",
+  "order": 3,
+  "description": "This is the question the app answers: how much of a year's return is lager, how much is realisation (realised now or deferred), and how much is dividends.",
+  "requirements": [
+    {
+      "id": "RET-1",
+      "text": "A year's growth is the value at year end plus proceeds, minus the value at the start of the year and purchases."
+    },
+    {
+      "id": "RET-2",
+      "text": "For a realisation instrument, growth equals the realised gain plus the change in unrealised gain.",
+      "related": [
+        "#REA-4",
+        "#REA-6"
+      ]
+    },
+    {
+      "id": "RET-3",
+      "text": "For a lager instrument, growth equals its lager gain.",
+      "related": [
+        "#LAG-1"
+      ]
+    },
+    {
+      "id": "RET-4",
+      "text": "A year's return is its growth plus the dividends received."
+    },
+    {
+      "id": "RET-5",
+      "text": "Dividends are counted gross, in the year received, with dividend tax withheld at source shown beside them."
+    },
+    {
+      "id": "RET-6",
+      "text": "An account's figure for a year is the sum over its instruments, and unknown if any part is unknown.",
+      "related": [
+        "#MOD-6"
+      ]
+    }
+  ]
+}

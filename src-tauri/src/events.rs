@@ -22,6 +22,7 @@
 //!     reverse splits, otherwise units leaving the account at their average cost
 //!     (no gain realised; flagged).
 
+// Spec: LED-1
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
@@ -87,6 +88,7 @@ fn sort_key(t: &Transaction) -> (String, String, u128, String) {
 }
 
 /// The rows the analysis uses for these depots, chronologically.
+// Spec: NOR-5
 pub fn scope_transactions<'a>(ledger: &'a Ledger, depots: &[String]) -> Vec<&'a Transaction> {
     let mut txs: Vec<&Transaction> =
         ledger.transactions.values().filter(|t| !t.cancelled && depots.contains(&t.depot)).collect();
@@ -100,6 +102,7 @@ struct Movement<'a> {
     cash: i64,
 }
 
+// Spec: CA-1, CA-2, CA-10, RET-5
 pub fn build(ledger: &Ledger, fx: &Fx, depots: &[String]) -> Built {
     let txs = scope_transactions(ledger, depots);
     let mut b = Built::default();
@@ -204,7 +207,7 @@ pub fn build(ledger: &Ledger, fx: &Fx, depots: &[String]) -> Built {
     for ((cur, year), n) in &b.fx_needs {
         if n.unconverted > 0 {
             b.warnings.push(format!(
-                "{} row(s) in {cur} from {year} couldn't be converted to DKK: the ledger has no {cur}/DKK exchange to derive a rate from. Enter a rate under Data.",
+                "{} row(s) in {cur} from {year} couldn't be converted to DKK: no exchange rate is known for their dates. Fetch exchange rates under Data, or enter a rate there.",
                 n.unconverted
             ));
         }
@@ -216,6 +219,7 @@ fn has_word(rows: &[&Movement], w: &str) -> bool {
     rows.iter().any(|m| m.tx.raw_type.to_uppercase().contains(w))
 }
 
+// Spec: CA-1, CA-3, CA-5, CA-6, CA-7, CA-8, CA-9, CA-11
 fn flush(b: &mut Built, ledger: &Ledger, group: Vec<Movement>) {
     let Some(year) = group[0].tx.year() else { return };
     let date = group[0].tx.trade_date.clone();

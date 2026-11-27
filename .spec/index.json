@@ -1,0 +1,91 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Wallstreet",
+  "summary": "Shows which Danish tax regime each krone of return in a Nordnet portfolio falls under.",
+  "description": "A private app for one investor's Nordnet accounts. It reads the transaction exports, values the holdings, and splits each year's return into lagerbeskatning, realisationsbeskatning and dividends. It categorises return; it does not compute tax.",
+  "stories": [
+    {
+      "id": "US-1",
+      "as": "an investor with a frit depot of shares and accumulating ETFs",
+      "want": "to see how much of each year's return is taxed as lager and how much under realisation",
+      "soThat": "I know what I am taxed on this year and what is deferred until I sell",
+      "requirements": [
+        "#RET-1",
+        "#RET-2",
+        "#RET-3",
+        "#RET-4",
+        "#OVR-2"
+      ]
+    },
+    {
+      "id": "US-2",
+      "as": "an investor whose Nordnet realisationsoversigt leaves out lager-taxed funds",
+      "want": "a year-end value for every fund I hold",
+      "soThat": "each year's lager gain is complete",
+      "requirements": [
+        "#PRC-1",
+        "#PRC-5",
+        "#PRC-7",
+        "#LAG-1"
+      ]
+    },
+    {
+      "id": "US-3",
+      "as": "an investor with a frit depot, an aktiesparekonto and pension accounts",
+      "want": "each account shown under its own rules",
+      "soThat": "I don't mix up what is taxed how",
+      "requirements": [
+        "#ACC-1",
+        "#ACC-2",
+        "#ACC-3",
+        "#ACC-4"
+      ]
+    },
+    {
+      "id": "US-4",
+      "as": "someone handing an app my whole investment history",
+      "want": "it to stay on my device",
+      "soThat": "nobody else learns what I own",
+      "requirements": [
+        "#APP-3",
+        "#APP-4",
+        "#PRC-6"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "APP-1",
+      "text": "The app runs on macOS on Apple silicon, installed from a DMG."
+    },
+    {
+      "id": "APP-2",
+      "text": "The app runs on Android."
+    },
+    {
+      "id": "APP-3",
+      "text": "All data is stored on the device, in one ledger file in the app's data directory."
+    },
+    {
+      "id": "APP-4",
+      "text": "The app makes no network requests other than fetching market prices and exchange rates.",
+      "related": [
+        "#FX-10",
+        "#PRC-6"
+      ],
+      "history": [
+        {
+          "version": 1,
+          "text": "The app makes no network requests other than fetching market prices.",
+          "reason": "Amounts settled in EUR and USD need the exchange rate of their trade date, which the ledger rarely has.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
+    },
+    {
+      "id": "APP-5",
+      "text": "The app shows which tax regime each amount falls under; it computes no tax."
+    }
+  ]
+}

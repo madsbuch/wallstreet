@@ -36,6 +36,7 @@ pub enum Classification {
 /// * **Aktiesparekonto** and the pension accounts are lagerbeskattet as a whole
 ///   (ASK under its own rules, pensions under PAL), so every instrument in them is
 ///   lager. Each such depot is its own account.
+// Spec: ACC-1
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum DepotKind {
@@ -138,6 +139,10 @@ pub struct Ledger {
     /// ISIN → year → market price. Manual `prices` take precedence.
     pub market_prices: BTreeMap<String, BTreeMap<i32, MarketPrice>>,
     pub market_updated_at: Option<u64>,
+    /// ECB reference rates: currency → date → micro-DKK per unit.
+    pub fx_reference: BTreeMap<String, BTreeMap<String, i64>>,
+    /// Currency → year → when its reference rates were last fetched (Unix time).
+    pub fx_fetched: BTreeMap<String, BTreeMap<i32, u64>>,
 }
 
 pub const LEDGER_VERSION: u32 = 1;
@@ -162,6 +167,7 @@ impl Ledger {
         }
     }
 
+    // Spec: APP-3
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let tmp: PathBuf = path.with_extension("json.tmp");
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
@@ -171,6 +177,7 @@ impl Ledger {
 
     /// Insert or update transactions by key. A newer export of the same row (for
     /// example one that has since been cancelled) replaces the stored row.
+    // Spec: LED-2
     pub fn merge(&mut self, txs: Vec<Transaction>) -> MergeStats {
         let mut s = MergeStats::default();
         for t in txs {

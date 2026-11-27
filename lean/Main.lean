@@ -76,6 +76,7 @@ def showResult (isin : String) (r : YearResult) : String :=
   s!"vstart={showOpt r.valueStart} vend={showOpt r.valueEnd} lager={showOpt r.lager} " ++
   s!"unrealised={showOpt r.unrealisedEnd}"
 
+-- Spec: ENG-4
 def main : IO UInt32 := do
   let input ← (← IO.getStdin).readToEnd
   match (input.splitOn "\n").foldlM parseLine {} with

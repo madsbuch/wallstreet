@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Engineering",
+  "summary": "How the app is built, where that has to hold.",
+  "order": 9,
+  "requirements": [
+    {
+      "id": "ENG-1",
+      "text": "The app is a Tauri 2 app with a Rust backend and a React and TypeScript frontend; JavaScript tooling runs on Bun."
+    },
+    {
+      "id": "ENG-2",
+      "text": "The financial model is written in Lean 4, with machine-checked proofs of its properties, and is the source of truth for it.",
+      "related": [
+        "tax"
+      ]
+    },
+    {
+      "id": "ENG-3",
+      "text": "The app runs a Rust port of the Lean model, function for function."
+    },
+    {
+      "id": "ENG-4",
+      "text": "A test runs `conformance.cases` random portfolios through the Lean model and its Rust port and fails on any difference."
+    },
+    {
+      "id": "ENG-5",
+      "text": "CI typechecks and builds the frontend, builds the Lean model and its proofs, and runs every test, on every push; the conformance test can't be skipped there."
+    },
+    {
+      "id": "ENG-6",
+      "text": "On every push to main, CI builds the macOS DMG and the Android APK and publishes them to the `latest` release.",
+      "related": [
+        "#APP-1",
+        "#APP-2"
+      ]
+    },
+    {
+      "id": "ENG-7",
+      "text": "Release APKs are signed with the app's permanent release key, which is kept outside the repository and never regenerated."
+    },
+    {
+      "id": "ENG-8",
+      "text": "The macOS app is signed ad hoc."
+    },
+    {
+      "id": "ENG-9",
+      "text": "`bun test` checks the spec: schema, unique ids, references, histories, that imported parts are unchanged, and that every `Spec:` citation in the code names a requirement that holds."
+    },
+    {
+      "id": "ENG-10",
+      "text": "Constants in the code that the spec names as values are tested against the spec."
+    }
+  ],
+  "values": [
+    {
+      "id": "conformance.cases",
+      "type": "number",
+      "value": 300,
+      "unit": "portfolios",
+      "description": "Random portfolios per run of the conformance test."
+    }
+  ]
+}

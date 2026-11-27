@@ -46,6 +46,7 @@ function lagerHint(kind: Report["account"]["kind"]) {
   }
 }
 
+// Spec: OVR-1, OVR-2, OVR-3, OVR-5, OVR-6
 export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHoldings: () => void }) {
   const [year, setYear] = useState<number>(report.currentYear);
   useEffect(() => {
@@ -83,6 +84,7 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
 
   // A share is only meaningful when the part pulls in the same direction as the
   // total; with mixed signs (e.g. 167 % / −67 %) it confuses more than it explains.
+  // Spec: OVR-4
   const share = (v: number | null) => {
     if (v == null || v === 0 || ret == null || ret === 0) return "";
     const s = v / ret;
@@ -111,9 +113,13 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
           <div>
             <strong>
               {y.missingPrices.length} holding{y.missingPrices.length > 1 ? "s" : ""} need
-              {y.missingPrices.length > 1 ? "" : "s"} a price for {y.isCurrent ? "today" : `31 Dec ${y.year}`}.
+              {y.missingPrices.length > 1 ? "" : "s"} a price for {y.isCurrent ? "today" : `31 Dec ${y.year}`}:
             </strong>{" "}
-            Lager gains can't be computed without them. Realised gains and dividends are complete.
+            {y.missingPrices
+              .map((isin) => report.instruments.find((i) => i.isin === isin)?.name || isin)
+              .join(", ")}
+            . Until they have one, the year's lager, growth and value are unknown. Realised gains and dividends are
+            complete.
           </div>
           <button className="btn small" onClick={onGoToHoldings}>
             Enter prices

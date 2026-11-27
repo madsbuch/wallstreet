@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Development builds",
+  "summary": "Developing on the machine that runs the real app.",
+  "order": 1,
+  "description": "The production app and a development build run on the same computer and phone, so they must never share data.",
+  "requirements": [
+    {
+      "id": "DEV-1",
+      "text": "A development build never reads or writes the production ledger: it runs under its own app identifier (the production one plus `dev.identifier-suffix`) and keeps its ledger in a `dev` folder of its data directory.",
+      "related": [
+        "#APP-3"
+      ]
+    },
+    {
+      "id": "DEV-2",
+      "text": "A development build's browser storage keys differ from production's."
+    },
+    {
+      "id": "DEV-3",
+      "text": "A development build shows a DEV badge."
+    },
+    {
+      "id": "DEV-4",
+      "text": "Android debug builds install next to the release app, under the application id plus `dev.identifier-suffix`."
+    }
+  ],
+  "values": [
+    {
+      "id": "dev.identifier-suffix",
+      "type": "text",
+      "value": ".dev",
+      "description": "Appended to the app identifier for development builds."
+    }
+  ]
+}

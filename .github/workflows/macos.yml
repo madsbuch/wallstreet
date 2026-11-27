@@ -10,6 +10,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Spec: ENG-6, ENG-8, APP-1
 jobs:
   build:
     # Apple Silicon runner; the app targets Apple Silicon only.

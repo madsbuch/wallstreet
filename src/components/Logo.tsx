@@ -2,6 +2,7 @@ import { useId } from "react";
 
 /** The Wallstreet mark: a rising "W" chart line on a navy ledger tile.
  * Source of truth: `design/logo.svg`. Keep the two in sync. */
+// Spec: BRD-1
 export function LogoMark({ size = 36 }: { size?: number }) {
   const id = useId();
   const bg = `${id}-bg`;

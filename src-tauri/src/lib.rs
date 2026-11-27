@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod analysis;
+pub mod ecb;
 pub mod events;
 pub mod fx;
 pub mod ledger;
@@ -7,6 +8,7 @@ pub mod market;
 pub mod model;
 pub mod nordnet;
 pub mod positivliste;
+pub mod rates;
 pub mod yahoo;
 
 use std::path::PathBuf;
@@ -76,11 +78,13 @@ struct IngestResult {
     warnings: Vec<String>,
 }
 
+// Spec: LED-4
 #[tauri::command]
 async fn ingest_transactions(request: Request<'_>, state: State<'_, AppState>) -> Result<IngestResult, String> {
     let (file_name, bytes) = file_from_request(&request)?;
     let parsed = nordnet::parse(&bytes)?;
     let rows = parsed.transactions.len();
+    let mut warnings = parsed.warnings;
     let stats = state.update(|l| {
         let stats = l.merge(parsed.transactions);
         l.imports.push(ImportRecord {
@@ -92,7 +96,11 @@ async fn ingest_transactions(request: Request<'_>, state: State<'_, AppState>) -
         });
         Ok(stats)
     })?;
-    Ok(IngestResult { file_name, rows, stats, warnings: parsed.warnings })
+    // Spec: FX-8, FX-11
+    if let Err(e) = ensure_rates(&state, Default::default()).await {
+        warnings.push(format!("Exchange rates weren't fetched: {e}"));
+    }
+    Ok(IngestResult { file_name, rows, stats, warnings })
 }
 
 #[derive(Serialize)]
@@ -113,6 +121,7 @@ impl From<&Positivliste> for PositivlisteSummary {
     }
 }
 
+// Spec: POS-3
 #[tauri::command]
 async fn ingest_positivliste(request: Request<'_>, state: State<'_, AppState>) -> Result<PositivlisteSummary, String> {
     let (source_file, bytes) = file_from_request(&request)?;
@@ -159,6 +168,37 @@ async fn get_report(account: String, state: State<'_, AppState>) -> Result<analy
     Ok(analysis::build_report(&l, &acc))
 }
 
+/// Make sure the reference rates the ledger (and `extra`) need are on the device.
+/// The ledger is not locked while fetching.
+async fn ensure_rates(
+    state: &State<'_, AppState>,
+    extra: std::collections::BTreeSet<(String, i32)>,
+) -> Result<rates::Fetched, String> {
+    let missing = {
+        let l = state.ledger.lock().map_err(|e| e.to_string())?;
+        let mut wanted = rates::ledger_needs(&l);
+        wanted.extend(extra);
+        rates::missing(&l, &wanted, ledger::current_year())
+    };
+    if missing.is_empty() {
+        return Ok(rates::Fetched::default());
+    }
+    let fetched = rates::fetch(&missing, &yahoo::civil_date(market::now(), 0)).await?;
+    let summary = rates::Fetched { rates: Default::default(), covered: Default::default(), ..fetched.clone() };
+    state.update(|l| {
+        rates::store(l, fetched, now_unix());
+        Ok(())
+    })?;
+    Ok(summary)
+}
+
+/// Fetch the ECB reference rates every account needs.
+// Spec: FX-8
+#[tauri::command]
+async fn fetch_fx_rates(state: State<'_, AppState>) -> Result<rates::Fetched, String> {
+    ensure_rates(&state, Default::default()).await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PriceUpdate {
@@ -167,8 +207,10 @@ struct PriceUpdate {
     failures: Vec<market::Failure>,
 }
 
-/// Fetch symbols and year-end/latest prices from Yahoo Finance for every held ISIN.
-/// Only ISINs and symbols are sent. The ledger is not locked while fetching.
+/// Fetch symbols and year-end/latest prices from Yahoo Finance for every held ISIN,
+/// and convert them with the ECB reference rates. Only ISINs, symbols, currency
+/// codes and dates are sent. The ledger is not locked while fetching.
+// Spec: PRC-1, PRC-4, PRC-7, APP-4
 #[tauri::command]
 async fn update_market_prices(state: State<'_, AppState>) -> Result<PriceUpdate, String> {
     let (needs, known) = {
@@ -176,27 +218,34 @@ async fn update_market_prices(state: State<'_, AppState>) -> Result<PriceUpdate,
         (market::needs(&l), l.symbols.clone())
     };
     let client = yahoo::Client::new()?;
-    let out = market::update(&client, &needs, &known, ledger::current_year(), market::now()).await;
+    let fetched = market::fetch(&client, &needs, &known, ledger::current_year(), market::now()).await;
+    let mut failures = fetched.failures.clone();
+    if let Err(e) = ensure_rates(&state, fetched.currency_years()).await {
+        failures.push(market::Failure { isin: String::new(), name: "Exchange rates".into(), reason: e });
+    }
     state.update(|l| {
-        for (isin, info) in out.symbols {
+        for (isin, info) in fetched.symbols.clone() {
             // Never replace a symbol the user chose.
             if !l.symbols.get(&isin).is_some_and(|s| s.manual) || info.manual {
                 l.symbols.insert(isin, info);
             }
         }
+        let (prices, price_failures) = market::price(&fetched, |cur, date| fx::reference_rate(&l.fx_reference, cur, date));
+        failures.extend(price_failures);
         let mut n = 0;
-        let instruments = out.prices.len();
-        for (isin, years) in out.prices {
+        let instruments = prices.len();
+        for (isin, years) in prices {
             n += years.len();
             l.market_prices.entry(isin).or_default().extend(years);
         }
         l.market_updated_at = Some(now_unix());
-        Ok(PriceUpdate { instruments, prices: n, failures: out.failures })
+        Ok(PriceUpdate { instruments, prices: n, failures })
     })
 }
 
 /// Set (or clear, with `None`) the Yahoo symbol for an ISIN. Market prices for it
 /// are dropped, so the next update fetches them for the new symbol.
+// Spec: PRC-4
 #[tauri::command]
 fn set_symbol(isin: String, symbol: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
     state.update(|l| {
@@ -213,6 +262,7 @@ fn set_symbol(isin: String, symbol: Option<String>, state: State<'_, AppState>) 
     })
 }
 
+// Spec: ACC-6
 #[tauri::command]
 fn set_depot_label(depot: String, label: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
     state.update(|l| {
@@ -233,6 +283,7 @@ fn list_transactions(state: State<'_, AppState>) -> Result<Vec<nordnet::Transact
     Ok(txs)
 }
 
+// Spec: ACC-1
 #[tauri::command]
 fn set_depot_kind(depot: String, kind: DepotKind, state: State<'_, AppState>) -> Result<(), String> {
     state.update(|l| {
@@ -246,6 +297,7 @@ fn set_depot_kind(depot: String, kind: DepotKind, state: State<'_, AppState>) ->
 }
 
 /// `rate` is micro-DKK per unit of `currency`; `None` clears it.
+// Spec: FX-1
 #[tauri::command]
 fn set_fx_rate(currency: String, year: i32, rate: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
     let currency = currency.to_uppercase();
@@ -267,6 +319,7 @@ fn set_fx_rate(currency: String, year: i32, rate: Option<i64>, state: State<'_, 
 }
 
 /// Acquisition cost in øre for a transfer in that has no cost in the export.
+// Spec: CA-7
 #[tauri::command]
 fn set_transfer_cost(key: String, cost: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
     state.update(|l| {
@@ -278,6 +331,7 @@ fn set_transfer_cost(key: String, cost: Option<i64>, state: State<'_, AppState>)
     })
 }
 
+// Spec: MOD-3
 #[tauri::command]
 fn set_classification(isin: String, classification: Option<Classification>, state: State<'_, AppState>) -> Result<(), String> {
     state.update(|l| {
@@ -290,6 +344,7 @@ fn set_classification(isin: String, classification: Option<Classification>, stat
 }
 
 /// `price` is in øre per whole unit; `None` clears it.
+// Spec: PRC-9
 #[tauri::command]
 fn set_price(isin: String, year: i32, price: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
     state.update(|l| {
@@ -309,6 +364,7 @@ fn set_price(isin: String, year: i32, price: Option<i64>, state: State<'_, AppSt
     })
 }
 
+// Spec: LED-5
 #[tauri::command]
 fn clear_transactions(state: State<'_, AppState>) -> Result<(), String> {
     state.update(|l| {
@@ -327,6 +383,7 @@ fn clear_transactions(state: State<'_, AppState>) -> Result<(), String> {
 ///   production `ledger.json` even if run with the production identifier.
 /// * `WALLSTREET_DATA_DIR` can point a debug build at a throwaway directory. It is
 ///   ignored in release builds.
+// Spec: DEV-1
 fn data_dir(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>> {
     if cfg!(debug_assertions) {
         if let Some(dir) = std::env::var_os("WALLSTREET_DATA_DIR") {
@@ -361,6 +418,7 @@ pub fn run() {
             set_fx_rate,
             set_transfer_cost,
             update_market_prices,
+            fetch_fx_rates,
             set_symbol,
             clear_transactions,
         ])

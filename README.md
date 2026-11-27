@@ -58,8 +58,35 @@ Android.
 
   A price you type in always wins. Try it from the terminal with
   `cargo run --example yahoo_probe -- <ISIN>…` in `src-tauri/`.
-- **Foreign-currency settlement.** Converted with rates implied by the ledger's own
-  currency-exchange rows (closest exchange to the date), or a manual per-year rate.
+- **Foreign-currency settlement.** Amounts settled in EUR, USD and other currencies
+  are converted at the **ECB euro reference rate of the trade date** (the closest
+  earlier business day on weekends and holidays). The app fetches these rates by
+  itself: on import, on price updates, and when an account has amounts it can't
+  convert. They are kept on the device, and a year that's over is fetched once.
+  Rates implied by the ledger's own currency exchanges are the fallback, and a
+  manual per-year rate overrides both. Market prices are converted with the same
+  ECB rates.
+
+## Spec
+
+What Wallstreet is meant to do is written in [`.spec/`](.spec), in the format of
+[madsbuch/better-github](https://github.com/madsbuch/better-github)
+([format for agents](https://github.com/madsbuch/better-github/blob/main/spec-llms.txt)).
+Every `.json` file is a part of the product. Its requirements have stable ids
+(`REA-1`), versions with history, and deprecations instead of deletions. Better
+GitHub shows it as an outline, compares versions and reviews spec changes in pull
+requests.
+
+- The code cites the spec, never the other way round: `// Spec: REA-1` (in
+  Lean `-- Spec:`) sits above the code that meets a requirement and the test
+  that proves it.
+- `tests/spec.test.ts` fails when the spec doesn't fit the schema, an id is
+  used twice, a reference or figure leads nowhere, a version lacks its history,
+  or the code cites an id that doesn't exist or is deprecated.
+- `tests/values.test.ts` fails when a constant in the code drifts from the
+  spec's named value: colours, account types, the quantity scale, the
+  conformance case count, the retry policy, the development suffix.
+- Both run with `bun test`, as part of `bun run test` and CI.
 
 ## How Lean is used
 
@@ -114,7 +141,7 @@ Requirements: Rust (with `aarch64-linux-android` for Android), Bun, Lean via
 ```sh
 bun install
 bun run app              # desktop dev window (tauri dev)
-bun run test             # build Lean model + proofs, run all Rust tests incl. conformance
+bun run test             # spec checks, Lean model + proofs, all Rust tests incl. conformance
 bun run typecheck
 ```
 
@@ -174,7 +201,7 @@ GitHub Actions, following madsbuch/commonplace:
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `check.yml` | every push | typecheck + bundle the frontend, build the Lean model and proofs, `bun run test` (incl. the Lean ↔ Rust conformance test) |
+| `check.yml` | every push | typecheck + bundle the frontend, build the Lean model and proofs, `bun run test` (spec checks and the Lean ↔ Rust conformance test included) |
 | `macos.yml` | push to `main` | Apple-silicon DMG, signed ad hoc → artifact + the rolling `latest` release |
 | `android-apk.yml` | push to `main` | generates the Android project, signs with the release key → APK artifact + `latest` release |
 
@@ -187,9 +214,10 @@ you to allow it on first launch (right-click → Open).
 ## Data and privacy
 
 Everything stays on the device: `ledger.json` in the app data directory (shown on
-the Data screen). The only network traffic is "Update prices": the Rust backend
-sends ISINs and ticker symbols to Yahoo Finance, never quantities, amounts or
-account data. The webview itself can't make network calls; its CSP blocks them.
+the Data screen). The only network traffic is market data: "Update prices" sends
+ISINs and ticker symbols to Yahoo Finance, and fetching exchange rates sends
+currency codes and dates to the ECB. Quantities, amounts and account data are
+never sent. The webview itself can't make network calls; its CSP blocks them.
 
 ## Scope and limits
 

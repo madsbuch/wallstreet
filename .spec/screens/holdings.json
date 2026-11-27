@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Holdings",
+  "summary": "Each instrument, its treatment and its prices.",
+  "order": 2,
+  "requirements": [
+    {
+      "id": "HLD-1",
+      "text": "Holdings lists open positions first and closed ones on request."
+    },
+    {
+      "id": "HLD-2",
+      "text": "Each holding shows its symbol, its tax treatment and, per year, its units, cost basis, price, value and gain."
+    },
+    {
+      "id": "HLD-3",
+      "text": "A price field shows the price in use, marks a market price as automatic, and takes a price to override it."
+    },
+    {
+      "id": "HLD-4",
+      "text": "Units received without a known cost show a field for their total cost."
+    },
+    {
+      "id": "HLD-5",
+      "text": "Warnings about a holding are shown on it."
+    },
+    {
+      "id": "HLD-6",
+      "text": "Holdings has the button that fetches market prices, and shows when they were last fetched and what failed.",
+      "related": [
+        "#PRC-1",
+        "#PRC-11"
+      ]
+    }
+  ]
+}

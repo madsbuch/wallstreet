@@ -8,6 +8,11 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+/// Retries of a request Yahoo answers with 429 (spec value `prices.retries`).
+pub const RETRIES: u64 = 2;
+/// How much each pause before a retry grows, in ms (spec value `prices.retry-pause`).
+pub const RETRY_PAUSE_MS: u64 = 1500;
+
 const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 
 #[derive(Debug, Clone, Deserialize)]
@@ -187,11 +192,12 @@ impl Client {
     }
 
     async fn get(&self, url: &str, query: &[(&str, String)]) -> Result<String, String> {
-        for attempt in 0..3 {
+        // Spec: PRC-12
+        for attempt in 0..=RETRIES {
             let resp = self.http.get(url).query(query).send().await.map_err(|e| format!("Network error: {e}"))?;
             let status = resp.status();
-            if status.as_u16() == 429 && attempt < 2 {
-                tokio::time::sleep(std::time::Duration::from_millis(1500 * (attempt + 1))).await;
+            if status.as_u16() == 429 && attempt < RETRIES {
+                tokio::time::sleep(std::time::Duration::from_millis(RETRY_PAUSE_MS * (attempt + 1))).await;
                 continue;
             }
             let body = resp.text().await.map_err(|e| e.to_string())?;
@@ -203,6 +209,7 @@ impl Client {
         Err("Yahoo is rate-limiting requests. Try again in a few minutes.".into())
     }
 
+    // Spec: PRC-6
     pub async fn search(&self, query: &str) -> Result<Vec<Quote>, String> {
         let body = self
             .get(
@@ -214,6 +221,7 @@ impl Client {
     }
 
     /// Daily history between two Unix times, including split events.
+    // Spec: PRC-6
     pub async fn chart(&self, symbol: &str, from: i64, to: i64) -> Result<Chart, String> {
         let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{}", urlencode(symbol));
         let body = self
@@ -252,6 +260,7 @@ mod tests {
         assert_eq!(civil_date(1_703_833_200, 3600), "2023-12-29");
     }
 
+    // Spec: PRC-5
     #[test]
     fn parses_chart_with_split() {
         let json = r#"{"chart":{"result":[{"meta":{"currency":"DKK","symbol":"NOVO-B.CO","exchangeName":"CPH",

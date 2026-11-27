@@ -177,6 +177,11 @@ fn run_lean(bin: &PathBuf, input: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+/// Random portfolios per run, unless `WALLSTREET_CONFORMANCE_CASES` says otherwise
+/// (spec value `conformance.cases`).
+const DEFAULT_CASES: u64 = 300;
+
+// Spec: ENG-3, ENG-4
 #[test]
 fn rust_model_matches_lean_model() {
     let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../lean/.lake/build/bin/wallstreet-model");
@@ -188,7 +193,7 @@ fn rust_model_matches_lean_model() {
         return;
     }
 
-    let cases: u64 = std::env::var("WALLSTREET_CONFORMANCE_CASES").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
+    let cases: u64 = std::env::var("WALLSTREET_CONFORMANCE_CASES").ok().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_CASES);
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     for case in 0..cases {
         let s = random_scenario(&mut rng);

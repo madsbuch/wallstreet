@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Accounts",
+  "summary": "How depots are grouped, and the rules each account follows.",
+  "order": 2,
+  "description": "A person's ordinary depots are taxed together, while an aktiesparekonto and each pension account are taxed on their own, everything in them on market value.",
+  "requirements": [
+    {
+      "id": "ACC-1",
+      "text": "Each depot has a type from `account.types`; a depot without one is a frit depot."
+    },
+    {
+      "id": "ACC-2",
+      "text": "All frit depots form one account, with one average-cost pool per ISIN across them.",
+      "related": [
+        "#REA-1"
+      ]
+    },
+    {
+      "id": "ACC-3",
+      "text": "Each aktiesparekonto, ratepension, livrente and aldersopsparing depot is an account of its own."
+    },
+    {
+      "id": "ACC-4",
+      "text": "In an aktiesparekonto or pension account every instrument is lager-taxed, whatever it is.",
+      "related": [
+        "#MOD-2"
+      ]
+    },
+    {
+      "id": "ACC-5",
+      "text": "An excluded depot belongs to no account and gets no prices fetched."
+    },
+    {
+      "id": "ACC-6",
+      "text": "A depot can be given a name, shown instead of its number."
+    }
+  ],
+  "values": [
+    {
+      "id": "account.types",
+      "type": "list",
+      "value": [
+        "Frit depot",
+        "Aktiesparekonto",
+        "Ratepension",
+        "Livrente",
+        "Aldersopsparing",
+        "Excluded"
+      ],
+      "description": "The depot types, in the order they are offered."
+    }
+  ]
+}

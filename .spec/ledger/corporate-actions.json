@@ -1,0 +1,59 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Corporate actions",
+  "summary": "Splits, exchanges, emissions and transfers, read from the ledger alone.",
+  "order": 3,
+  "description": "Nordnet records corporate actions as rows that move units without being a trade, with labels that vary. Their effect on the cost basis is worked out from the units and cash on those rows.",
+  "requirements": [
+    {
+      "id": "CA-1",
+      "text": "Rows that move units of an ISIN without being a trade are grouped by trade date and netted per ISIN across the account's depots, so transfers between the account's own depots cancel out."
+    },
+    {
+      "id": "CA-2",
+      "text": "A row's change in units is `Totalt antal` (the depot's holding after the row) minus the holding before it when that column is present; otherwise the units in `Antal`, in the direction its label or sign gives."
+    },
+    {
+      "id": "CA-3",
+      "text": "When units go out of some ISINs and into others on the same day, the units out leave at their average cost, which moves to the units in; no gain is realised.",
+      "related": [
+        "#REA-1"
+      ]
+    },
+    {
+      "id": "CA-4",
+      "text": "Cost moved into several ISINs is split by number of units, the last taking the remainder, so no øre is created or lost."
+    },
+    {
+      "id": "CA-5",
+      "text": "A split changes the number of units and keeps the cost basis."
+    },
+    {
+      "id": "CA-6",
+      "text": "Units received with cash paid count as a purchase of that amount."
+    },
+    {
+      "id": "CA-7",
+      "text": "Units received without cash, other than by a split or an allotment of rights, take their cost from `Indkøbsværdi`, else from a cost the user enters, else zero, and the holding asks for the cost.",
+      "related": [
+        "#HLD-4"
+      ]
+    },
+    {
+      "id": "CA-8",
+      "text": "Units going out with cash received count as a sale for that amount."
+    },
+    {
+      "id": "CA-9",
+      "text": "Units leaving the account without cash or a matching receipt leave at their average cost, realising nothing, and the holding is flagged; for a lager instrument, that year's lager gain is flagged as approximate."
+    },
+    {
+      "id": "CA-10",
+      "text": "When the holding after a buy or sell doesn't match Nordnet's `Totalt antal`, the holding is flagged and the count follows Nordnet's from there."
+    },
+    {
+      "id": "CA-11",
+      "text": "A cash amount in an exchange is flagged and not modelled."
+    }
+  ]
+}

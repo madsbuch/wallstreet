@@ -27,6 +27,7 @@ All arithmetic is exact integer arithmetic so that Lean and Rust agree to the ø
   it lives outside this model.
 -/
 
+-- Spec: ENG-2
 namespace Wallstreet
 
 /-- An amount of money in øre. (Notation rather than a type alias, so that `omega`
@@ -37,6 +38,7 @@ scoped notation "Money" => Int
 scoped notation "Qty" => Int
 
 /-- Micro-units per whole unit. -/
+-- Spec: MOD-1
 def qtyScale : Int := 1000000
 
 inductive Regime where
@@ -75,6 +77,7 @@ def empty : Pool := ⟨0, 0⟩
 /-- Cost basis of `q` units taken out of the pool (gennemsnitsmetoden).
 Selling the whole position (or more) releases the entire remaining cost, so no
 rounding residue is ever left behind. -/
+-- Spec: REA-1, REA-2
 def costOf (p : Pool) (q : Qty) : Money :=
   if p.qty ≤ q then p.cost else p.cost * q / p.qty
 
@@ -84,12 +87,14 @@ def buy (p : Pool) (q : Qty) (amount : Money) : Pool :=
 def sell (p : Pool) (q : Qty) : Pool :=
   ⟨p.qty - q, p.cost - p.costOf q⟩
 
+-- Spec: CA-5
 def adjust (p : Pool) (q : Qty) : Pool :=
   ⟨p.qty + q, p.cost⟩
 
 end Pool
 
 /-- Market value of `q` micro-units at `price` øre per whole unit. -/
+-- Spec: MOD-4
 def marketValue (q : Qty) (price : Money) : Money :=
   q * price / qtyScale
 
@@ -110,6 +115,7 @@ structure Acc where
 
 def Acc.start (p : Pool) : Acc := ⟨p, 0, 0, 0, 0⟩
 
+-- Spec: REA-4
 def step (a : Acc) : Trade → Acc
   | .buy q m =>
     { a with pool := a.pool.buy q m, purchases := a.purchases + m }
@@ -125,11 +131,13 @@ def runTrades (p : Pool) (ts : List Trade) : Acc :=
 
 /-- Economic growth over a period: what the position is worth at the end, plus
 cash taken out, minus what it was worth at the start, minus cash put in. -/
+-- Spec: RET-1
 def growth (vStart vEnd : Money) (a : Acc) : Money :=
   vEnd + a.proceeds - vStart - a.purchases
 
 /-- Lager gain for one year. By definition this is the full economic growth of the
 year: under lagerbeskatning, all growth is taxed in the year it happens. -/
+-- Spec: LAG-1
 def lagerGain (vStart vEnd : Money) (a : Acc) : Money :=
   growth vStart vEnd a
 
@@ -164,12 +172,14 @@ structure YearResult where
 
 /-- Value of a holding of `q` at the end of year `y`. An empty holding is worth 0
 even without a price. -/
+-- Spec: MOD-5
 def valueAt (prices : List (Nat × Money)) (y : Nat) (q : Qty) : Option Money :=
   if q = 0 then some 0 else (prices.lookup y).map (marketValue q)
 
 def yearTrades (i : Instrument) (y : Nat) : List Trade :=
   (i.trades.filter (fun t => t.1 == y)).map (·.2)
 
+-- Spec: LAG-2, REA-5, REA-6, MOD-6
 def analyseYear (i : Instrument) (y : Nat) (p : Pool) : YearResult :=
   let a := runTrades p (yearTrades i y)
   let vStart := valueAt i.prices (y - 1) p.qty
@@ -229,6 +239,7 @@ def Pools.set (ps : Pools) (i : String) (p : Pool) : Pools :=
 
 /-- Split cost `c` over legs in proportion to quantity, out of `total` units.
 The last leg takes the remainder. -/
+-- Spec: CA-4
 def alloc : Money → Qty → List (String × Qty) → List (String × Qty × Money)
   | _, _, [] => []
   | c, _, [(i, q)] => [(i, q, c)]
@@ -256,6 +267,7 @@ def resolveEvent (s : RState) : PEvent → RState
     let total := (ins.map (·.2)).foldl (· + ·) 0
     (alloc cost total ins).foldl (fun st l => st.apply l.1 y (.buy l.2.1 l.2.2)) s1
 
+-- Spec: CA-3
 def resolve (es : List PEvent) : List (String × Nat × Trade) :=
   (es.foldl resolveEvent ⟨[], []⟩).out.reverse
 

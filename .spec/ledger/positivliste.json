@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Positivliste",
+  "summary": "SKAT's list of share-based investment companies.",
+  "order": 2,
+  "description": "Funds on SKAT's positivliste (aktiebaserede investeringsselskaber) are lager-taxed under aktieindkomst when held in a frit depot. The list is a spreadsheet whose layout changes yearly.",
+  "requirements": [
+    {
+      "id": "POS-1",
+      "text": "The positivliste is imported from SKAT's spreadsheet (xlsx, xls or ods); the ISIN column is found by its header, and without one every cell is searched."
+    },
+    {
+      "id": "POS-2",
+      "text": "Only valid ISINs are taken: two letters, nine letters or digits, and a check digit that passes the ISIN checksum."
+    },
+    {
+      "id": "POS-3",
+      "text": "Importing a positivliste replaces the previous one."
+    },
+    {
+      "id": "POS-4",
+      "text": "A spreadsheet without a valid ISIN is rejected."
+    }
+  ],
+  "related": [
+    "tax#MOD-2"
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Realisation",
+  "summary": "Gains taxed when sold, on the average cost (gennemsnitsmetoden).",
+  "order": 1,
+  "requirements": [
+    {
+      "id": "REA-1",
+      "text": "The cost basis follows the average-cost method: selling q units of a holding of Q units with cost C releases C·q/Q, rounded down."
+    },
+    {
+      "id": "REA-2",
+      "text": "Selling the whole holding, or more, releases all of its remaining cost."
+    },
+    {
+      "id": "REA-3",
+      "text": "Selling no more than the holding releases no less than zero and no more than the holding's cost."
+    },
+    {
+      "id": "REA-4",
+      "text": "A realised gain is proceeds minus released cost, where proceeds and purchase prices include fees."
+    },
+    {
+      "id": "REA-5",
+      "text": "A realised gain belongs to the year of its trade date."
+    },
+    {
+      "id": "REA-6",
+      "text": "The unrealised gain at a year end is market value minus remaining cost."
+    }
+  ]
+}

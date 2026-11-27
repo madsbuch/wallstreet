@@ -16,10 +16,29 @@ type Log = { kind: "ok" | "error"; text: string; details?: string[] };
 
 const KINDS = Object.keys(DEPOT_KIND_LABEL) as DepotKind[];
 
+// Spec: DAT-1, DAT-4, DAT-5
 export function Data({ status, report, onChanged }: { status: Status; report: Report | null; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<Log[]>([]);
   const [confirming, setConfirming] = useState(false);
+  const [fetchingRates, setFetchingRates] = useState(false);
+
+  const fetchRates = async () => {
+    setFetchingRates(true);
+    try {
+      const r = await api.fetchFxRates();
+      push({
+        kind: "ok",
+        text: r.days
+          ? `Fetched ${r.days} daily ECB rates for ${r.currencies.join(", ")}.`
+          : "Exchange rates are up to date.",
+      });
+      onChanged();
+    } catch (e) {
+      push({ kind: "error", text: `Exchange rates: ${errorMessage(e)}` });
+    }
+    setFetchingRates(false);
+  };
 
   const push = (l: Log) => setLog((prev) => [l, ...prev].slice(0, 20));
   const run = (p: Promise<unknown>) => p.then(onChanged).catch((e) => push({ kind: "error", text: errorMessage(e) }));
@@ -148,10 +167,16 @@ export function Data({ status, report, onChanged }: { status: Status; report: Re
         <section className="card">
           <h2>Exchange rates · {report.account.label}</h2>
           <p className="muted">
-            Some amounts in this account were settled in a foreign currency. Wallstreet converts them with rates implied
-            by the ledger's own currency exchanges. Where there are none, or to override them, enter DKK per unit for
-            the year.
+            Some amounts in this account were settled in a foreign currency. Wallstreet converts each at the ECB
+            reference rate of its trade date, which it fetches by itself. Without one it falls back to the ledger's own
+            currency exchanges. A manual DKK rate for a year overrides both.
           </p>
+          <div className="update-prices">
+            <button className="btn" onClick={fetchRates} disabled={fetchingRates}>
+              {fetchingRates ? "Fetching…" : "Fetch exchange rates"}
+            </button>
+            <span className="muted small">ECB euro reference rates · only currency codes and dates are sent</span>
+          </div>
           <div className="table-wrap">
             <table className="num-table">
               <thead>
@@ -159,6 +184,7 @@ export function Data({ status, report, onChanged }: { status: Status; report: Re
                   <th>Currency</th>
                   <th>Year</th>
                   <th>Rows</th>
+                  <th>ECB (avg.)</th>
                   <th>From ledger</th>
                   <th>Manual DKK rate</th>
                 </tr>
@@ -205,6 +231,7 @@ export function Data({ status, report, onChanged }: { status: Status; report: Re
   );
 }
 
+// Spec: DAT-2, ACC-6
 function DepotRow({
   depot,
   onKind,
@@ -241,6 +268,7 @@ function DepotRow({
   );
 }
 
+// Spec: DAT-3, FX-1
 function FxRow({ need, onCommit }: { need: FxNeed; onCommit: (rate: number | null) => void }) {
   const [text, setText] = useState(rateToInput(need.manualRate));
   useEffect(() => setText(rateToInput(need.manualRate)), [need.manualRate]);
@@ -256,6 +284,7 @@ function FxRow({ need, onCommit }: { need: FxNeed; onCommit: (rate: number | nul
         {need.rows}
         {need.unconverted > 0 && <span className="tag warn-tag">{need.unconverted} unconverted</span>}
       </td>
+      <td>{need.referenceRate != null ? rateToInput(need.referenceRate) : <span className="muted">–</span>}</td>
       <td>{need.ledgerRate != null ? rateToInput(need.ledgerRate) : <span className="muted">–</span>}</td>
       <td>
         <input

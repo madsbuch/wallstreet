@@ -12,17 +12,20 @@ namespace Wallstreet
 /-! ## Average-cost pool -/
 
 /-- Selling the whole position releases exactly the remaining cost. -/
+-- Spec: REA-2
 theorem costOf_all (p : Pool) : p.costOf p.qty = p.cost := by
   simp [Pool.costOf]
 
 /-- Selling never loses or invents cost basis. What leaves the pool plus what stays
 is what was there. -/
+-- Spec: REA-1
 theorem sell_conserves_cost (p : Pool) (q : Qty) :
     (p.sell q).cost + p.costOf q = p.cost := by
   simp [Pool.sell]
 
 /-- For a valid partial sale, the released cost basis lies between 0 and the pool's
 cost. -/
+-- Spec: REA-3
 theorem costOf_bounds (p : Pool) (q : Qty)
     (hq : 0 ≤ q) (hqp : q ≤ p.qty) (hc : 0 ≤ p.cost) :
     0 ≤ p.costOf q ∧ p.costOf q ≤ p.cost := by
@@ -61,6 +64,7 @@ theorem foldl_invariant (ts : List Trade) (a : Acc) :
     omega
 
 /-- Realised gain = proceeds − purchases + (cost basis at end − cost basis at start). -/
+-- Spec: REA-4
 theorem realised_identity (p : Pool) (ts : List Trade) :
     let a := runTrades p ts
     a.realised = a.proceeds - a.purchases + a.pool.cost - p.cost := by
@@ -72,6 +76,7 @@ theorem realised_identity (p : Pool) (ts : List Trade) :
 
 /-- **Realisation instruments.** A year's growth splits into the realised gain
 (taxed now) and the change in unrealised gain (deferred until sold). -/
+-- Spec: RET-2
 theorem realisation_growth_split (p : Pool) (ts : List Trade) (vStart vEnd : Money) :
     let a := runTrades p ts
     growth vStart vEnd a = a.realised + ((vEnd - a.pool.cost) - (vStart - p.cost)) := by
@@ -80,11 +85,13 @@ theorem realisation_growth_split (p : Pool) (ts : List Trade) (vStart vEnd : Mon
   omega
 
 /-- **Lager instruments.** All of a year's growth is taxed that year. -/
+-- Spec: RET-3
 theorem lager_is_growth (vStart vEnd : Money) (a : Acc) :
     lagerGain vStart vEnd a = growth vStart vEnd a := rfl
 
 /-- In `analyseYear`, a realisation instrument with known values satisfies the
 growth split, stated on the fields the app reports. -/
+-- Spec: RET-2
 theorem analyseYear_realisation_split (i : Instrument) (y : Nat) (p : Pool)
     (hr : i.regime = .realisation) (s e : Money)
     (_hs : (analyseYear i y p).valueStart = some s)
@@ -100,12 +107,14 @@ theorem analyseYear_realisation_split (i : Instrument) (y : Nat) (p : Pool)
 /-! ## Corporate actions -/
 
 /-- Taking units out at their average cost realises nothing. -/
+-- Spec: CA-3
 theorem sell_at_cost_realises_nothing (p : Pool) (q : Qty) :
     (step (Acc.start p) (.sell q (p.costOf q))).realised = 0 := by
   simp [step, Acc.start]
 
 /-- Allocation over the in-legs of an exchange distributes exactly the cost taken
 out: no øre is created or lost. -/
+-- Spec: CA-4
 theorem alloc_sum (c t : Int) (x : String × Int) (xs : List (String × Int)) :
     ((alloc c t (x :: xs)).map (·.2.2)).sum = c := by
   induction xs generalizing c t x with
@@ -124,6 +133,7 @@ def totalReturn (vStart vEnd : Money) (a : Acc) : Money :=
 /-- Lager gains telescope: summed over consecutive years, they equal the final
 value plus all cash taken out minus the starting value and all cash put in. Nothing
 is taxed twice and nothing escapes. -/
+-- Spec: LAG-3
 theorem lager_telescopes (s : Money) (ys : List LagerYear) :
     lagerTotal s ys =
       lastValue s ys - s + (ys.map (·.2.1)).sum - (ys.map (·.2.2)).sum := by

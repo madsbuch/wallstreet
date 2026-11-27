@@ -74,6 +74,7 @@ pub struct ParseOutput {
 }
 
 /// Decode file bytes, honouring UTF-16 and UTF-8 byte-order marks.
+// Spec: NOR-1
 pub fn decode_text(bytes: &[u8]) -> String {
     fn utf16(bytes: &[u8], le: bool) -> String {
         let units: Vec<u16> = bytes
@@ -99,6 +100,7 @@ pub fn decode_text(bytes: &[u8]) -> String {
 /// Parse a decimal string into a fixed-point integer with `decimals` digits,
 /// rounding half away from zero. `dec_sep` is the decimal separator; the other of
 /// `,`/`.` and any whitespace are treated as thousands separators.
+// Spec: NOR-4
 pub fn parse_fixed(s: &str, decimals: u32, dec_sep: char) -> Option<i64> {
     let thousands = if dec_sep == ',' { '.' } else { ',' };
     let t: String = s
@@ -157,6 +159,7 @@ pub fn normalise_date(s: &str) -> Option<String> {
 /// "Korr. af udb.", "Mak. udb", "Tild. Indlæg retter", "Emission indlæg VP",
 /// "Rensning overf. VP", "Bytte indlæg VP" and "Split overf. VP". Order matters:
 /// "UDBETALING" must not be read as a dividend ("UDB."), and "UDBYTTESKAT" is a tax.
+// Spec: NOR-7, NOR-8, NOR-9
 pub fn classify(raw_type: &str) -> TxKind {
     let t = raw_type.trim().to_uppercase();
     let has = |s: &str| t.contains(s);
@@ -213,6 +216,7 @@ pub fn direction_hint(raw_type: &str) -> Option<i64> {
 
 /// Whether a row moves units of a security without being a trade (a split,
 /// exchange, transfer, rights allotment, etc.).
+// Spec: CA-1
 pub fn is_holding_movement(t: &Transaction) -> bool {
     !t.isin.is_empty()
         && (t.qty != 0 || t.total_qty.is_some())
@@ -245,6 +249,7 @@ struct Columns {
 }
 
 impl Columns {
+    // Spec: NOR-2, NOR-3
     fn detect(header: &[String]) -> Result<Columns, String> {
         let norm: Vec<String> = header.iter().map(|h| h.trim().to_lowercase()).collect();
         let find = |names: &[&str]| names.iter().find_map(|n| norm.iter().position(|h| h == n));
@@ -287,6 +292,7 @@ impl Columns {
 pub fn parse(bytes: &[u8]) -> Result<ParseOutput, String> {
     let text = decode_text(bytes);
     let first_line = text.lines().next().ok_or("The file is empty.")?;
+    // Spec: NOR-1
     let delimiter = [b'\t', b';', b',']
         .into_iter()
         .max_by_key(|d| first_line.matches(*d as char).count())
@@ -326,6 +332,7 @@ pub fn parse(bytes: &[u8]) -> Result<ParseOutput, String> {
             let t = get(cols.trade);
             if t.is_empty() { get(cols.booking) } else { t }
         };
+        // Spec: NOR-6
         let Some(trade_date) = normalise_date(&date_raw) else {
             out.warnings.push(format!("Line {}: invalid date '{date_raw}', skipped", line_no + 2));
             continue;
@@ -340,6 +347,7 @@ pub fn parse(bytes: &[u8]) -> Result<ParseOutput, String> {
         let qty_signed = parse_fixed(&get(cols.qty), 6, dec_sep).unwrap_or(0);
         let depot = get(cols.depot);
         let nordnet_id = get(cols.id);
+        // Spec: LED-2, LED-3
         let id_part = if nordnet_id.is_empty() {
             format!("h{:016x}", fnv1a(&rec.iter().collect::<Vec<_>>().join("\u{1f}")))
         } else {
@@ -375,6 +383,7 @@ pub fn parse(bytes: &[u8]) -> Result<ParseOutput, String> {
 mod tests {
     use super::*;
 
+    // Spec: NOR-4
     #[test]
     fn fixed_point() {
         assert_eq!(parse_fixed("1 234,56", 2, ','), Some(123456));
@@ -400,6 +409,7 @@ mod tests {
         v
     }
 
+    // Spec: NOR-1, NOR-2, NOR-3
     #[test]
     fn parses_nordnet_export() {
         let csv = "Id\tBogføringsdag\tHandelsdag\tValørdag\tDepot\tTransaktionstype\tVærdipapirer\tISIN\tAntal\tKurs\tRente\tSamlede afgifter\tValuta\tBeløb\tValuta\tIndkøbsværdi\tValuta\tResultat\tValuta\tTotalt antal\tSaldo\tVekslingskurs\tTransaktionstekst\tMakuleringsdato\n\
@@ -422,6 +432,7 @@ mod tests {
         assert_eq!(out.transactions[1].kind, TxKind::Sell);
     }
 
+    // Spec: NOR-7, NOR-8, NOR-9
     #[test]
     fn classifies_types() {
         assert_eq!(classify("KØBT"), TxKind::Buy);

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Foreign currency",
+  "summary": "Converting amounts settled in another currency to DKK.",
+  "order": 4,
+  "description": "Most rows are settled in DKK. Rows settled from a currency account need the exchange rate of their trade date, which the app fetches from the ECB.",
+  "requirements": [
+    {
+      "id": "FX-1",
+      "text": "An amount settled in a currency other than DKK is converted at the rate the user set for that currency and year, when there is one.",
+      "related": [
+        "#FX-6"
+      ]
+    },
+    {
+      "id": "FX-2",
+      "text": "Without a reference rate for its date, an amount is converted at the rate implied by the ledger's own currency exchanges: the closest exchange on or before its date, else the closest after.",
+      "history": [
+        {
+          "version": 1,
+          "text": "Otherwise it is converted at the rate implied by the ledger's own currency exchanges: the closest exchange on or before its date, else the closest after.",
+          "reason": "The reference rate of the trade date replaces rates from exchanges that can be months away; the ledger's exchanges remain the fallback when no reference rate is known.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
+    },
+    {
+      "id": "FX-3",
+      "text": "An exchange is a DKK leg and a foreign leg with opposite signs in one depot on one day; when a day has more than one, legs are paired by verification number."
+    },
+    {
+      "id": "FX-4",
+      "text": "An amount that can't be converted is used as it is and flagged, counted per currency and year."
+    },
+    {
+      "id": "FX-5",
+      "text": "Converted amounts are rounded half away from zero to the øre."
+    },
+    {
+      "id": "FX-6",
+      "text": "Without a manual rate, an amount is converted at the reference rate of its trade date, or of the closest earlier day that has one."
+    },
+    {
+      "id": "FX-7",
+      "text": "Reference rates are the ECB's euro foreign exchange reference rates; a currency's rate in DKK is the DKK rate divided by that currency's rate."
+    },
+    {
+      "id": "FX-8",
+      "text": "The app fetches reference rates by itself, for the currencies and years the ledger and market prices need: when transactions are imported, when prices are updated, and when an account has amounts it can't convert."
+    },
+    {
+      "id": "FX-9",
+      "text": "Fetched rates are kept on the device; a year that is over is fetched once, and the current year again on each fetch."
+    },
+    {
+      "id": "FX-10",
+      "text": "Fetching rates sends only currency codes and date ranges.",
+      "related": [
+        "#PRC-6"
+      ]
+    },
+    {
+      "id": "FX-11",
+      "text": "When rates can't be fetched, the amounts that need them stay flagged as unconverted, and importing and the rest of the app still work.",
+      "related": [
+        "#FX-4"
+      ]
+    }
+  ],
+  "related": [
+    "prices#PRC-7"
+  ]
+}

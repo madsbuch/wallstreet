@@ -46,6 +46,7 @@ pub fn depots(ledger: &Ledger) -> Vec<DepotInfo> {
         .collect()
 }
 
+// Spec: ACC-2, ACC-3, ACC-5
 pub fn accounts(ledger: &Ledger) -> Vec<Account> {
     let all = ledger.depots();
     let frit: Vec<String> = all.iter().filter(|d| ledger.depot_kind(d) == DepotKind::Frit).cloned().collect();

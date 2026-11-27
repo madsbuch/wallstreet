@@ -1,0 +1,75 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Identity",
+  "summary": "The name, logo, colours and voice.",
+  "order": 6,
+  "description": "Calm and ledger-like rather than trader-like. Colour carries meaning: each tax regime has its own.",
+  "requirements": [
+    {
+      "id": "BRD-1",
+      "text": "The logo is a W drawn as one rising chart line, fading from `color.gold` to `color.mint` and ending in a data-point marker, on a `color.navy` tile."
+    },
+    {
+      "id": "BRD-2",
+      "text": "Realisation is shown in `color.gold` (dashed while deferred), lager under aktieindkomst in `color.mint`, lager under kapitalindkomst in `color.kapital`, and dividends in `color.dividend`."
+    },
+    {
+      "id": "BRD-3",
+      "text": "Amounts use tabular numerals."
+    },
+    {
+      "id": "BRD-4",
+      "text": "The interface is in English, with the Danish tax terms lagerbeskatning, realisationsbeskatning, aktieindkomst, kapitalindkomst and positivliste kept in Danish."
+    }
+  ],
+  "values": [
+    {
+      "id": "color.navy",
+      "type": "color",
+      "value": "#13284A",
+      "description": "The brand colour and the logo tile."
+    },
+    {
+      "id": "color.paper",
+      "type": "color",
+      "value": "#F5F3EC",
+      "dark": "#0A1527",
+      "description": "The page background."
+    },
+    {
+      "id": "color.gold",
+      "type": "color",
+      "value": "#B9861A",
+      "dark": "#E8B84A",
+      "description": "Realisationsbeskatning."
+    },
+    {
+      "id": "color.mint",
+      "type": "color",
+      "value": "#18936C",
+      "dark": "#3FCF9F",
+      "description": "Lagerbeskatning under aktieindkomst."
+    },
+    {
+      "id": "color.kapital",
+      "type": "color",
+      "value": "#5A67C8",
+      "dark": "#8E9BF0",
+      "description": "Lagerbeskatning under kapitalindkomst."
+    },
+    {
+      "id": "color.dividend",
+      "type": "color",
+      "value": "#2F6FB0",
+      "dark": "#6FA8E8",
+      "description": "Dividends."
+    }
+  ],
+  "figures": [
+    {
+      "src": "assets/logo.png",
+      "alt": "A rising chart line forming a W on a navy tile",
+      "caption": "The app icon."
+    }
+  ]
+}

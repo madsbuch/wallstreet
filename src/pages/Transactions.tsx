@@ -16,6 +16,7 @@ const KIND_LABEL: Record<TxKind, string> = {
 
 const PAGE = 200;
 
+// Spec: LDG-1
 export function Transactions({ depots, version }: { depots: string[]; version: number }) {
   const [txs, setTxs] = useState<Transaction[]>([]);
   const [query, setQuery] = useState("");

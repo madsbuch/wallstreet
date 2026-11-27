@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, DEPOT_KIND_LABEL, type Account, type Report, type Status } from "./api";
 import { LogoMark, Wordmark } from "./components/Logo";
 import { Data } from "./pages/Data";
@@ -8,6 +8,7 @@ import { Transactions } from "./pages/Transactions";
 import "./styles.css";
 
 type Tab = "overview" | "holdings" | "transactions" | "data";
+// Spec: UI-1
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "M4 19V9m6 10V5m6 14v-7m4 7H2" },
   { id: "holdings", label: "Holdings", icon: "M3 7h18M3 12h18M3 17h12" },
@@ -16,6 +17,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 ];
 
 // Dev builds use their own key so they never share browser storage with production.
+// Spec: DEV-2
 const ACCOUNT_KEY = import.meta.env.DEV ? "wallstreet.dev.account" : "wallstreet.account";
 
 function loadAccount(): string {
@@ -26,6 +28,7 @@ function loadAccount(): string {
   }
 }
 
+// Spec: UI-5, DEV-3
 export default function App() {
   const [tab, setTab] = useState<Tab>("overview");
   const [accountId, setAccountId] = useState<string>(loadAccount);
@@ -52,6 +55,18 @@ export default function App() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Amounts in a foreign currency without a rate: fetch the ECB reference rates
+  // by itself, once per session, and show the result.
+  // Spec: FX-8
+  const fxTried = useRef(false);
+  useEffect(() => {
+    if (fxTried.current || !report?.fxNeeds.some((n) => n.unconverted > 0)) return;
+    fxTried.current = true;
+    api.fetchFxRates().then(refresh, () => {
+      /* Offline or refused: the amounts stay flagged, and Data can fetch again (FX-11). */
+    });
+  }, [report, refresh]);
 
   useEffect(() => {
     try {
@@ -114,6 +129,7 @@ export default function App() {
   );
 }
 
+// Spec: UI-2
 function AccountPicker({
   accounts,
   selected,

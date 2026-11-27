@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Lager",
+  "summary": "Gains taxed every year on market value, whether sold or not.",
+  "order": 2,
+  "requirements": [
+    {
+      "id": "LAG-1",
+      "text": "A year's lager gain is the value at year end plus proceeds, minus the value at the start of the year and purchases."
+    },
+    {
+      "id": "LAG-2",
+      "text": "The value at the start of a year is the value at the end of the year before."
+    },
+    {
+      "id": "LAG-3",
+      "text": "Summed over consecutive years, lager gains equal the final value plus all proceeds minus all purchases."
+    }
+  ]
+}

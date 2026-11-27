@@ -20,6 +20,7 @@ const CLASS_LABEL: Record<Classification, string> = {
 };
 const SELECTABLE: Classification[] = ["realisation", "lagerAktie", "lagerKapital"];
 
+// Spec: HLD-1, HLD-6
 export function Holdings({
   report,
   marketUpdatedAt,
@@ -117,6 +118,7 @@ export function Holdings({
   );
 }
 
+// Spec: HLD-2, HLD-5, MOD-3
 function InstrumentCard({
   inst,
   currentYear,
@@ -240,6 +242,7 @@ function InstrumentCard({
   );
 }
 
+// Spec: PRC-10
 function marketTitle(y: InstrumentYear): string | undefined {
   const m = y.market;
   if (!m) return undefined;
@@ -249,6 +252,7 @@ function marketTitle(y: InstrumentYear): string | undefined {
   return `${prefix}${m.symbol} close ${m.date}: ${native} ${m.currency}${fx}`;
 }
 
+// Spec: PRC-4
 function SymbolEditor({ symbol, onCommit }: { symbol: InstrumentReport["symbol"]; onCommit: (s: string | null) => void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(symbol?.symbol ?? "");
@@ -291,6 +295,7 @@ function SymbolEditor({ symbol, onCommit }: { symbol: InstrumentReport["symbol"]
   );
 }
 
+// Spec: HLD-4, CA-7
 function CostRow({ need, onCommit }: { need: CostNeed; onCommit: (ore: number | null) => void }) {
   return (
     <div className={`callout small ${need.cost == null ? "warn" : ""}`}>
@@ -304,6 +309,7 @@ function CostRow({ need, onCommit }: { need: CostNeed; onCommit: (ore: number | 
   );
 }
 
+// Spec: HLD-3, PRC-9
 function PriceInput({
   value,
   missing,

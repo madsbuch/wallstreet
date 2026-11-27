@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Data",
+  "summary": "Imports, accounts, exchange rates and storage.",
+  "order": 4,
+  "requirements": [
+    {
+      "id": "DAT-1",
+      "text": "Data imports Nordnet exports, several at once, and the positivliste, and says what each import did."
+    },
+    {
+      "id": "DAT-2",
+      "text": "Data sets each depot's type and name."
+    },
+    {
+      "id": "DAT-3",
+      "text": "Data lists the account's foreign-currency amounts per currency and year, with the reference rate, the ledger's rate and a field for a manual rate, and has a button that fetches reference rates.",
+      "history": [
+        {
+          "version": 1,
+          "text": "Data lists the account's foreign-currency amounts per currency and year, with the ledger's rate and a field for a manual rate.",
+          "reason": "The app fetches reference rates, so Data shows them and can fetch them again.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2,
+      "related": [
+        "#FX-8"
+      ]
+    },
+    {
+      "id": "DAT-4",
+      "text": "Data shows where the ledger is stored."
+    },
+    {
+      "id": "DAT-5",
+      "text": "Removing all transactions takes a second click."
+    }
+  ]
+}

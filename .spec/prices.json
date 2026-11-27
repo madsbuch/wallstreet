@@ -1,0 +1,84 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Market prices",
+  "summary": "Year-end and latest prices, in DKK, from Yahoo Finance.",
+  "order": 4,
+  "description": "Lager gains and unrealised gains need each holding's value at every year end. Nordnet's export has no market prices, so they are fetched, and can be entered by hand.",
+  "requirements": [
+    {
+      "id": "PRC-1",
+      "text": "Market prices come from Yahoo Finance, fetched for every held ISIN when the user asks."
+    },
+    {
+      "id": "PRC-2",
+      "text": "An ISIN's symbol is found by searching Yahoo for the ISIN and taking the listing Nordnet trades: Copenhagen for Danish ISINs, NYSE or Nasdaq for US ISINs, Xetra first for others."
+    },
+    {
+      "id": "PRC-3",
+      "text": "When the ISIN search has no listing on the first-choice exchange, a search by the instrument's name may supply one, which counts only if its name is identical."
+    },
+    {
+      "id": "PRC-4",
+      "text": "The user can set an ISIN's symbol; a symbol set by the user is never replaced, and other symbols are looked up again on every fetch."
+    },
+    {
+      "id": "PRC-5",
+      "text": "A year's price is the last close on or before 31 December of that year, un-adjusted for splits after that day."
+    },
+    {
+      "id": "PRC-6",
+      "text": "Only ISINs and ticker symbols are sent to Yahoo, never quantities, amounts or account data."
+    },
+    {
+      "id": "PRC-7",
+      "text": "A price is converted to DKK at the reference rate of its trading day, or of the closest earlier day that has one; prices quoted in minor units, such as pence, are scaled to the major unit.",
+      "history": [
+        {
+          "version": 1,
+          "text": "A price is converted to DKK at Yahoo's rate for its currency on the same trading day, or the closest day before; prices quoted in minor units, such as pence, are scaled to the major unit.",
+          "reason": "Prices and transactions are converted with the same official reference rates, instead of Yahoo's rates for prices only.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2,
+      "related": [
+        "ledger/currency#FX-7"
+      ]
+    },
+    {
+      "id": "PRC-8",
+      "text": "The current year's price is the latest price."
+    },
+    {
+      "id": "PRC-9",
+      "text": "A price the user enters for a year wins over the market price, and clearing it returns to the market price."
+    },
+    {
+      "id": "PRC-10",
+      "text": "Each market price is kept with its symbol, trading day, price in its own currency and exchange rate, and these are shown on request."
+    },
+    {
+      "id": "PRC-11",
+      "text": "A failed lookup names the instrument and the reason, and the other instruments are still fetched."
+    },
+    {
+      "id": "PRC-12",
+      "text": "A request Yahoo answers with 429 is retried up to `prices.retries` times, the pause growing by `prices.retry-pause` each time."
+    }
+  ],
+  "values": [
+    {
+      "id": "prices.retries",
+      "type": "number",
+      "value": 2,
+      "unit": "times",
+      "description": "Retries of a rate-limited request to Yahoo."
+    },
+    {
+      "id": "prices.retry-pause",
+      "type": "duration",
+      "value": "1500ms",
+      "description": "How much longer each pause before a retry is than the one before."
+    }
+  ]
+}

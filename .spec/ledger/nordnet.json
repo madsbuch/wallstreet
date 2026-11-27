@@ -1,0 +1,45 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Nordnet export",
+  "summary": "Reading Nordnet's \"Transaktioner og notaer\" CSV export.",
+  "order": 1,
+  "description": "Nordnet exports transactions as a CSV file whose encoding, separator and decimal mark vary with its age and language, and which has several columns named `Valuta`.",
+  "requirements": [
+    {
+      "id": "NOR-1",
+      "text": "The export is read as UTF-16 (with or without a byte-order mark) or UTF-8, separated by tabs, semicolons or commas, whichever the header line has most of."
+    },
+    {
+      "id": "NOR-2",
+      "text": "Columns are found by their header name, Danish or English, not by position."
+    },
+    {
+      "id": "NOR-3",
+      "text": "An amount's currency is the `Valuta` column that follows `Beløb`."
+    },
+    {
+      "id": "NOR-4",
+      "text": "With Danish headers numbers have a decimal comma, otherwise a decimal point. Amounts are read exactly to the øre and quantities to the millionth of a unit, without floating point."
+    },
+    {
+      "id": "NOR-5",
+      "text": "A row with a cancellation date (`Makuleringsdato`) is kept in the ledger and left out of every calculation."
+    },
+    {
+      "id": "NOR-6",
+      "text": "A row whose date or amount can't be read is skipped with a warning that names its line; the rest of the file is imported."
+    },
+    {
+      "id": "NOR-7",
+      "text": "Each row's type is recognised from Nordnet's label as a buy, sell, dividend, tax, deposit, withdrawal, interest, corporate action or other."
+    },
+    {
+      "id": "NOR-8",
+      "text": "A label word inside another word doesn't count: `UDBYTTE` is a dividend, not an exchange (`BYTTE`)."
+    },
+    {
+      "id": "NOR-9",
+      "text": "Dividend corrections and cancellations count as dividends with their sign, and a withdrawal (`UDBETALING`) is never read as a dividend (`UDB.`)."
+    }
+  ]
+}

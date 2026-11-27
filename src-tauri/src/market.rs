@@ -21,6 +21,7 @@ use crate::nordnet::{is_holding_movement, TxKind};
 use crate::yahoo::{Chart, Client, Quote};
 
 /// Preferred Yahoo exchange codes for an ISIN, most preferred first.
+// Spec: PRC-2
 pub fn preferred_exchanges(isin: &str) -> &'static [&'static str] {
     match isin.get(0..2).unwrap_or("") {
         "DK" => &["CPH"],
@@ -59,6 +60,7 @@ fn norm(s: &str) -> String {
 /// first-choice exchange, look among the results of a search by the fund's exact
 /// name. A listing there counts only if its name is identical, so a different
 /// share class (Acc vs. Dist) can't slip in.
+// Spec: PRC-3
 pub fn improve_by_name<'a>(isin: &str, current: &'a Quote, by_name: &'a [Quote]) -> &'a Quote {
     let name = norm(&current.name());
     let current_rank = rank(isin, &current.exchange).unwrap_or(usize::MAX);
@@ -80,6 +82,7 @@ pub fn split_factor_after(chart: &Chart, date: &str) -> f64 {
 
 /// The last close on or before `date` within the same year, un-adjusted for later
 /// splits.
+// Spec: PRC-5
 pub fn close_at_year_end(chart: &Chart, year: i32) -> Option<(String, f64)> {
     let end = format!("{year}-12-31");
     let prefix = format!("{year}-");
@@ -91,12 +94,8 @@ pub fn close_at_year_end(chart: &Chart, year: i32) -> Option<(String, f64)> {
         .map(|b| (b.date.clone(), b.close * split_factor_after(chart, &b.date)))
 }
 
-/// Last FX close on or before `date`.
-pub fn fx_on(chart: &Chart, date: &str) -> Option<f64> {
-    chart.bars.iter().rev().find(|b| b.date.as_str() <= date).map(|b| b.close)
-}
-
 /// Yahoo quotes some listings in minor units (GBp = pence).
+// Spec: PRC-7
 pub fn major_currency(c: &str) -> (String, f64) {
     match c {
         "GBp" | "GBX" => ("GBP".into(), 100.0),
@@ -119,6 +118,7 @@ pub struct Need {
 }
 
 /// Every ISIN held in any account (excluded depots aside).
+// Spec: ACC-5
 pub fn needs(ledger: &Ledger) -> Vec<Need> {
     let mut m: BTreeMap<String, Need> = BTreeMap::new();
     for t in ledger.transactions.values() {
@@ -146,11 +146,34 @@ pub struct Failure {
     pub reason: String,
 }
 
+/// A close fetched for one year: the last close of a past year, or the latest
+/// price for the current year, in the listing's major currency.
+#[derive(Debug, Clone)]
+pub struct Close {
+    pub year: i32,
+    pub date: String,
+    pub native: f64,
+    pub currency: String,
+    pub symbol: String,
+}
+
 #[derive(Debug, Default)]
-pub struct Outcome {
+pub struct Fetched {
     pub symbols: BTreeMap<String, SymbolInfo>,
-    pub prices: BTreeMap<String, BTreeMap<i32, MarketPrice>>,
+    /// ISIN → (name, closes).
+    pub closes: BTreeMap<String, (String, Vec<Close>)>,
     pub failures: Vec<Failure>,
+}
+
+impl Fetched {
+    /// (currency, year) pairs whose rates converting these closes needs.
+    pub fn currency_years(&self) -> BTreeSet<(String, i32)> {
+        self.closes
+            .values()
+            .flat_map(|(_, cs)| cs.iter().map(|c| (c.currency.clone(), c.year)))
+            .filter(|(c, _)| c != "DKK" && !c.is_empty())
+            .collect()
+    }
 }
 
 fn jan1(year: i32) -> i64 {
@@ -160,12 +183,11 @@ fn jan1(year: i32) -> i64 {
     days * 86_400
 }
 
-/// Fetch symbols and prices for `needs`. `known` holds existing symbols: manual
-/// ones are always kept, and found ones are reused to save a search.
-pub async fn update(client: &Client, needs: &[Need], known: &BTreeMap<String, SymbolInfo>, current_year: i32, now: i64) -> Outcome {
-    let mut out = Outcome::default();
-    let mut charts: Vec<(Need, SymbolInfo, Chart)> = Vec::new();
-
+/// Fetch symbols and closes for `needs` from Yahoo. `known` holds existing
+/// symbols: manual ones are always kept. Nothing is converted to DKK here.
+// Spec: PRC-4, PRC-5, PRC-8, PRC-11
+pub async fn fetch(client: &Client, needs: &[Need], known: &BTreeMap<String, SymbolInfo>, current_year: i32, now: i64) -> Fetched {
+    let mut out = Fetched::default();
     for n in needs {
         let fail = |reason: String| Failure { isin: n.isin.clone(), name: n.name.clone(), reason };
         // Symbols the user chose are kept; found ones are looked up again, so a
@@ -200,68 +222,80 @@ pub async fn update(client: &Client, needs: &[Need], known: &BTreeMap<String, Sy
                 }
             },
         };
-        let from = jan1(n.first_year) - 15 * 86_400;
-        match client.chart(&info.symbol, from, now + 86_400).await {
-            Ok(chart) => {
-                let mut info = info;
-                info.currency = chart.currency.clone();
-                out.symbols.insert(n.isin.clone(), info.clone());
-                charts.push((n.clone(), info, chart));
-            }
+        let chart = match client.chart(&info.symbol, jan1(n.first_year) - 15 * 86_400, now + 86_400).await {
+            Ok(c) => c,
             Err(e) => {
                 out.symbols.insert(n.isin.clone(), info.clone());
                 out.failures.push(fail(format!("{}: {e}", info.symbol)));
-            }
-        }
-    }
-
-    // FX series per currency, covering the earliest year needed.
-    let currencies: BTreeSet<String> =
-        charts.iter().map(|(_, _, c)| major_currency(&c.currency).0).filter(|c| c != "DKK" && !c.is_empty()).collect();
-    let earliest = charts.iter().map(|(n, _, _)| n.first_year).min().unwrap_or(current_year);
-    let mut fx: BTreeMap<String, Chart> = BTreeMap::new();
-    for cur in currencies {
-        match client.chart(&format!("{cur}DKK=X"), jan1(earliest) - 15 * 86_400, now + 86_400).await {
-            Ok(c) => {
-                fx.insert(cur, c);
-            }
-            Err(e) => out.failures.push(Failure { isin: String::new(), name: format!("{cur}/DKK"), reason: e }),
-        }
-    }
-
-    for (n, info, chart) in charts {
-        let (cur, divisor) = major_currency(&chart.currency);
-        let rate = |date: &str| -> Option<f64> {
-            if cur == "DKK" {
-                Some(1.0)
-            } else {
-                fx.get(&cur).and_then(|c| fx_on(c, date))
+                continue;
             }
         };
-        let mut years = BTreeMap::new();
-        for y in n.first_year..current_year {
-            if let Some((date, close)) = close_at_year_end(&chart, y) {
-                if let Some(r) = rate(&date) {
-                    let native = close / divisor;
-                    years.insert(y, MarketPrice { price: to_ore(native, r), native, currency: cur.clone(), fx: r, date, symbol: info.symbol.clone() });
-                }
-            }
-        }
+        let (cur, divisor) = major_currency(&chart.currency);
+        let mut info = info;
+        info.currency = cur.clone();
+        let close = |year: i32, date: String, price: f64| Close {
+            year,
+            date,
+            native: price / divisor,
+            currency: cur.clone(),
+            symbol: info.symbol.clone(),
+        };
+        let mut closes: Vec<Close> = (n.first_year..current_year)
+            .filter_map(|y| close_at_year_end(&chart, y).map(|(date, c)| close(y, date, c)))
+            .collect();
         // Current year: the latest price.
         let latest = chart.last_price.zip(chart.last_date.clone()).or_else(|| chart.bars.last().map(|b| (b.close, b.date.clone())));
         if let Some((p, date)) = latest {
-            let r = if cur == "DKK" { Some(1.0) } else { fx.get(&cur).and_then(|c| c.last_price.or_else(|| fx_on(c, &date))) };
-            if let Some(r) = r {
-                let native = p / divisor;
-                years.insert(current_year, MarketPrice { price: to_ore(native, r), native, currency: cur.clone(), fx: r, date, symbol: info.symbol.clone() });
-            }
+            closes.push(close(current_year, date, p));
         }
-        if years.is_empty() {
-            out.failures.push(Failure { isin: n.isin.clone(), name: n.name.clone(), reason: format!("{}: no prices in the period held", info.symbol) });
+        if closes.is_empty() {
+            out.failures.push(fail(format!("{}: no prices in the period held", info.symbol)));
         }
-        out.prices.insert(n.isin.clone(), years);
+        out.symbols.insert(n.isin.clone(), info);
+        out.closes.insert(n.isin.clone(), (n.name.clone(), closes));
     }
     out
+}
+
+/// Convert fetched closes to DKK prices. `rate` gives micro-DKK per unit of a
+/// currency on a day (the reference rate, or the closest earlier day's).
+// Spec: PRC-7, PRC-10
+pub fn price(
+    fetched: &Fetched,
+    rate: impl Fn(&str, &str) -> Option<i64>,
+) -> (BTreeMap<String, BTreeMap<i32, MarketPrice>>, Vec<Failure>) {
+    let mut prices = BTreeMap::new();
+    let mut failures = Vec::new();
+    for (isin, (name, closes)) in &fetched.closes {
+        let mut years = BTreeMap::new();
+        let mut missing_rate = Vec::new();
+        for c in closes {
+            let r = if c.currency == "DKK" { Some(1_000_000) } else { rate(&c.currency, &c.date) };
+            match r {
+                Some(r) => {
+                    let fx = r as f64 / 1_000_000.0;
+                    years.insert(c.year, MarketPrice {
+                        price: to_ore(c.native, fx),
+                        native: c.native,
+                        currency: c.currency.clone(),
+                        fx,
+                        date: c.date.clone(),
+                        symbol: c.symbol.clone(),
+                    });
+                }
+                None => missing_rate.push(format!("{} {}", c.currency, c.date)),
+            }
+        }
+        if !missing_rate.is_empty() {
+            failures.push(Failure {
+                isin: isin.clone(),
+                name: name.clone(),
+                reason: format!("no exchange rate for {}", missing_rate.join(", ")),
+            });
+        }
+        prices.insert(isin.clone(), years);
+    }
+    (prices, failures)
 }
 
 /// Seconds since the Unix epoch, as i64.
@@ -282,6 +316,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({"symbol": symbol, "exchange": exchange, "longname": name})).unwrap()
     }
 
+    // Spec: PRC-3
     #[test]
     fn finds_xetra_listing_by_exact_name() {
         // ISIN search only returned London (as seen live for IE00B4L5Y983).
@@ -299,6 +334,7 @@ mod tests {
         assert_eq!(improve_by_name("IE00B4L5Y983", first, &only_dist).symbol, "IWDA.L");
     }
 
+    // Spec: PRC-2
     #[test]
     fn picks_listing_like_nordnet() {
         let quotes = vec![q("SWDA.L", "LSE"), q("IWDA.AS", "AMS"), q("EUNL.DE", "GER")];
@@ -321,6 +357,7 @@ mod tests {
         }
     }
 
+    // Spec: PRC-5
     #[test]
     fn year_end_close_is_unadjusted_for_later_splits() {
         // Novo-like: 2:1 split in Sept 2023; Yahoo's 2022 close is halved.
@@ -330,6 +367,7 @@ mod tests {
         assert_eq!(close_at_year_end(&c, 2021), None);
     }
 
+    // Spec: PRC-7
     #[test]
     fn minor_units() {
         assert_eq!(major_currency("GBp"), ("GBP".into(), 100.0));

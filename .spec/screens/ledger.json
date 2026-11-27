@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Ledger view",
+  "summary": "The account's transactions.",
+  "order": 3,
+  "requirements": [
+    {
+      "id": "LDG-1",
+      "text": "The ledger view lists the account's transactions, newest first, searchable by security, ISIN, type, date and text, with cancelled rows struck through."
+    }
+  ]
+}

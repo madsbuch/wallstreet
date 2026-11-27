@@ -121,6 +121,8 @@ pub struct FxNeed {
     pub year: i32,
     pub rows: usize,
     pub unconverted: usize,
+    /// Mean ECB reference rate that year (micro-DKK per unit).
+    pub reference_rate: Option<i64>,
     /// Mean rate implied by the ledger's own currency exchanges that year
     /// (micro-DKK per unit).
     pub ledger_rate: Option<i64>,
@@ -142,6 +144,7 @@ fn to_i64(v: i128) -> i64 {
     v.clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
+// Spec: MOD-6, RET-6
 fn add_opt(acc: &mut Option<i64>, v: Option<i64>) {
     *acc = match (*acc, v) {
         (Some(a), Some(b)) => Some(a + b),
@@ -149,6 +152,7 @@ fn add_opt(acc: &mut Option<i64>, v: Option<i64>) {
     };
 }
 
+// Spec: MOD-2, MOD-3
 pub fn classify(ledger: &Ledger, isin: &str) -> (Classification, ClassificationSource, bool) {
     let on_list = ledger.positivliste.as_ref().is_some_and(|p| p.entries.contains_key(isin));
     if let Some(c) = ledger.overrides.get(isin) {
@@ -166,6 +170,7 @@ fn event_year(e: &PEvent) -> i32 {
     }
 }
 
+// Spec: ACC-4, MOD-7, RET-4, RET-5, FX-4
 pub fn build_report(ledger: &Ledger, account: &Account) -> Report {
     let this_year = current_year();
     let fx = Fx::from_ledger(ledger);
@@ -213,6 +218,7 @@ pub fn build_report(ledger: &Ledger, account: &Account) -> Report {
         })
         .collect();
     // Effective prices: a manual price wins over a market price.
+    // Spec: PRC-9
     let effective = |isin: &str, y: i32| -> Option<(i64, PriceSource)> {
         ledger
             .prices
@@ -360,6 +366,7 @@ pub fn build_report(ledger: &Ledger, account: &Account) -> Report {
             year: *year,
             rows: n.rows,
             unconverted: n.unconverted,
+            reference_rate: fx.reference_mean(cur, *year),
             ledger_rate: fx.implied_mean(cur, *year),
             manual_rate: ledger.fx_rates.get(cur).and_then(|m| m.get(year)).copied(),
         })
@@ -411,6 +418,7 @@ mod tests {
         }
     }
 
+    // Spec: RET-2, RET-3, RET-4
     #[test]
     fn splits_growth_between_regimes() {
         let mut l = Ledger::default();
@@ -439,6 +447,7 @@ mod tests {
         assert_eq!(y2024.dividends, 1_500);
     }
 
+    // Spec: ACC-2, ACC-3, ACC-4
     #[test]
     fn pools_frit_depots_and_ignores_ask() {
         let mut l = Ledger::default();
@@ -464,6 +473,7 @@ mod tests {
         assert_eq!(ask.instruments[0].classification, Classification::Lager);
     }
 
+    // Spec: CA-2, CA-3, CA-5
     #[test]
     fn split_and_exchange_from_ledger_rows() {
         let mut l = Ledger::default();
@@ -483,6 +493,24 @@ mod tests {
         assert_eq!(y24.realised, 0);
     }
 
+    // Spec: FX-6
+    #[test]
+    fn foreign_settlement_uses_the_reference_rate_of_the_trade_date() {
+        let mut l = Ledger::default();
+        // A Saturday buy, settled from a EUR account: Friday's rate applies.
+        let mut buy = tx("1", "D", "2024-12-28", TxKind::Buy, "IE1", 1, -10_000);
+        buy.currency = "EUR".into();
+        l.merge(vec![buy]);
+        l.fx_reference.insert(
+            "EUR".into(),
+            BTreeMap::from([("2024-12-27".to_string(), 7_460_200), ("2024-12-30".to_string(), 7_460_000)]),
+        );
+        let r = frit(&l);
+        assert_eq!(r.instruments[0].years[0].cost, 74_602);
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    }
+
+    // Spec: FX-2, FX-3
     #[test]
     fn foreign_settlement_uses_ledger_fx_rows() {
         let mut l = Ledger::default();
