@@ -1,0 +1,35 @@
+{
+  "name": "wallstreet",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "app": "tauri dev --config src-tauri/tauri.dev.conf.json",
+    "lean:build": "cd lean && lake build",
+    "test": "bun run lean:build && cd src-tauri && WALLSTREET_REQUIRE_LEAN=1 cargo test",
+    "typecheck": "tsc --noEmit",
+    "icons": "tauri icon design/logo.svg",
+    "build:mac": "tauri build --target aarch64-apple-darwin --bundles dmg",
+    "android:init": "tauri android init && tauri icon design/logo.svg",
+    "android:dev": "tauri android dev",
+    "build:android": "tauri android build --apk --aab --target aarch64"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^6.0.2",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.16"
+  }
+}

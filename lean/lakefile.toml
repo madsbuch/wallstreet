@@ -1,0 +1,10 @@
+name = "wallstreet"
+version = "0.1.0"
+defaultTargets = ["Wallstreet", "wallstreet-model"]
+
+[[lean_lib]]
+name = "Wallstreet"
+
+[[lean_exe]]
+name = "wallstreet-model"
+root = "Main"

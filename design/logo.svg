@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Wallstreet</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#18304F"/>
+      <stop offset="1" stop-color="#0A1527"/>
+    </linearGradient>
+    <linearGradient id="line" x1="262" y1="0" x2="770" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E8B84A"/>
+      <stop offset="0.5" stop-color="#C9D27A"/>
+      <stop offset="1" stop-color="#3FCF9F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="770" cy="318" r="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3FCF9F" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#3FCF9F" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="184"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#bg)"/>
+  <g clip-path="url(#tile)">
+    <g stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="4">
+      <line x1="100" y1="318" x2="924" y2="318"/>
+      <line x1="100" y1="448" x2="924" y2="448"/>
+      <line x1="100" y1="578" x2="924" y2="578"/>
+      <line x1="100" y1="708" x2="924" y2="708"/>
+    </g>
+    <circle cx="770" cy="318" r="220" fill="url(#glow)"/>
+  </g>
+  <polyline points="254,378 382,708 512,478 642,708 770,318"
+            fill="none" stroke="url(#line)" stroke-width="74"
+            stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="770" cy="318" r="58" fill="#3FCF9F" stroke="#13284A" stroke-width="26"/>
+  <circle cx="770" cy="318" r="22" fill="#0A1527"/>
+</svg>

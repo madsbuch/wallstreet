@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Wallstreet Dev",
+  "identifier": "dk.madsbuch.wallstreet.dev",
+  "app": {
+    "windows": [
+      {
+        "title": "Wallstreet (dev)",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 380,
+        "minHeight": 560
+      }
+    ]
+  }
+}

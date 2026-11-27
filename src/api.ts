@@ -1,0 +1,228 @@
+// Typed wrappers around the Tauri commands in `src-tauri/src/lib.rs`.
+// Money is in øre and quantities are in micro-units, matching the Lean model.
+
+import { invoke } from "@tauri-apps/api/core";
+
+export type Classification = "realisation" | "lager" | "lagerAktie" | "lagerKapital";
+export type ClassificationSource = "account" | "override" | "positivliste" | "default";
+export type DepotKind = "frit" | "aktiesparekonto" | "ratepension" | "livrente" | "aldersopsparing" | "excluded";
+
+export const DEPOT_KIND_LABEL: Record<DepotKind, string> = {
+  frit: "Frit depot",
+  aktiesparekonto: "Aktiesparekonto",
+  ratepension: "Ratepension",
+  livrente: "Livrente",
+  aldersopsparing: "Aldersopsparing",
+  excluded: "Excluded",
+};
+
+export interface Account {
+  id: string;
+  kind: DepotKind;
+  label: string;
+  depots: string[];
+  transactionCount: number;
+}
+
+export interface DepotInfo {
+  depot: string;
+  kind: DepotKind;
+  label: string | null;
+  transactionCount: number;
+}
+
+export interface CostNeed {
+  key: string;
+  date: string;
+  isin: string;
+  qty: number;
+  rawType: string;
+  cost: number | null;
+}
+
+export interface SymbolInfo {
+  symbol: string;
+  exchange: string;
+  currency: string;
+  name: string;
+  manual: boolean;
+}
+
+export interface MarketPrice {
+  price: number;
+  native: number;
+  currency: string;
+  fx: number;
+  date: string;
+  symbol: string;
+}
+
+export interface PriceUpdate {
+  instruments: number;
+  prices: number;
+  failures: { isin: string; name: string; reason: string }[];
+}
+
+export interface FxNeed {
+  currency: string;
+  year: number;
+  rows: number;
+  unconverted: number;
+  ledgerRate: number | null;
+  manualRate: number | null;
+}
+export type TxKind =
+  | "buy"
+  | "sell"
+  | "dividend"
+  | "deposit"
+  | "withdrawal"
+  | "interest"
+  | "tax"
+  | "corporateAction"
+  | "other";
+
+export interface Transaction {
+  key: string;
+  nordnetId: string;
+  depot: string;
+  tradeDate: string;
+  bookingDate: string;
+  kind: TxKind;
+  rawType: string;
+  name: string;
+  isin: string;
+  instrumentType: string;
+  qty: number;
+  qtySigned: number;
+  totalQty: number | null;
+  purchaseValue: number | null;
+  verification: string;
+  amount: number;
+  currency: string;
+  fees: number;
+  cancelled: boolean;
+  text: string;
+}
+
+export interface InstrumentYear {
+  year: number;
+  qty: number;
+  cost: number;
+  purchases: number;
+  proceeds: number;
+  realised: number;
+  dividends: number;
+  withholding: number;
+  valueStart: number | null;
+  valueEnd: number | null;
+  lager: number | null;
+  unrealisedEnd: number | null;
+  unrealisedChange: number | null;
+  growth: number | null;
+  price: number | null;
+  priceSource: "manual" | "market" | null;
+  market: MarketPrice | null;
+  priceNeeded: boolean;
+}
+
+export interface InstrumentReport {
+  isin: string;
+  name: string;
+  symbol: SymbolInfo | null;
+  classification: Classification;
+  classificationSource: ClassificationSource;
+  onPositivliste: boolean;
+  lastTradePrice: number | null;
+  tradeCount: number;
+  warnings: string[];
+  costNeeded: CostNeed[];
+  years: InstrumentYear[];
+}
+
+export interface YearSummary {
+  year: number;
+  isCurrent: boolean;
+  growth: number | null;
+  realised: number;
+  lager: number | null;
+  lagerAktie: number | null;
+  lagerKapital: number | null;
+  unrealisedChange: number | null;
+  unrealisedEnd: number | null;
+  dividends: number;
+  withholding: number;
+  valueEnd: number | null;
+  missingPrices: string[];
+}
+
+export interface Report {
+  account: Account;
+  currentYear: number;
+  years: YearSummary[];
+  instruments: InstrumentReport[];
+  fxNeeds: FxNeed[];
+  warnings: string[];
+}
+
+export interface ImportRecord {
+  fileName: string;
+  importedAtUnix: number;
+  rows: number;
+  added: number;
+  updated: number;
+}
+
+export interface PositivlisteSummary {
+  sourceFile: string;
+  importedAtUnix: number;
+  count: number;
+}
+
+export interface Status {
+  transactionCount: number;
+  accounts: Account[];
+  depots: DepotInfo[];
+  imports: ImportRecord[];
+  positivliste: PositivlisteSummary | null;
+  marketUpdatedAt: number | null;
+  dataPath: string;
+}
+
+export interface IngestResult {
+  fileName: string;
+  rows: number;
+  stats: { added: number; updated: number; unchanged: number };
+  warnings: string[];
+}
+
+/** Send a file to Rust as a raw binary body (no JSON/base64 round trip). */
+async function sendFile<T>(cmd: string, file: File): Promise<T> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return invoke<T>(cmd, bytes, { headers: { "x-file-name": encodeURIComponent(file.name) } });
+}
+
+export const api = {
+  status: () => invoke<Status>("get_status"),
+  report: (account: string) => invoke<Report>("get_report", { account }),
+  transactions: () => invoke<Transaction[]>("list_transactions"),
+  ingestTransactions: (file: File) => sendFile<IngestResult>("ingest_transactions", file),
+  ingestPositivliste: (file: File) => sendFile<PositivlisteSummary>("ingest_positivliste", file),
+  setClassification: (isin: string, classification: Classification | null) =>
+    invoke<void>("set_classification", { isin, classification }),
+  setPrice: (isin: string, year: number, price: number | null) =>
+    invoke<void>("set_price", { isin, year, price }),
+  setDepotKind: (depot: string, kind: DepotKind) => invoke<void>("set_depot_kind", { depot, kind }),
+  setDepotLabel: (depot: string, label: string | null) => invoke<void>("set_depot_label", { depot, label }),
+  /** `rate` in micro-DKK per unit of currency. */
+  setFxRate: (currency: string, year: number, rate: number | null) =>
+    invoke<void>("set_fx_rate", { currency, year, rate }),
+  setTransferCost: (key: string, cost: number | null) => invoke<void>("set_transfer_cost", { key, cost }),
+  updateMarketPrices: () => invoke<PriceUpdate>("update_market_prices"),
+  setSymbol: (isin: string, symbol: string | null) => invoke<void>("set_symbol", { isin, symbol }),
+  clearTransactions: () => invoke<void>("clear_transactions"),
+};
+
+export function errorMessage(e: unknown): string {
+  return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}
