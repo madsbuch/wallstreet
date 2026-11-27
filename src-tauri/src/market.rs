@@ -18,8 +18,9 @@ use serde::Serialize;
 
 use crate::ledger::{DepotKind, Ledger, MarketPrice, SymbolInfo};
 use crate::nordnet::{is_holding_movement, TxKind};
+use crate::nasdaq;
 use crate::openfigi;
-use crate::yahoo::{Chart, Client, Quote};
+use crate::yahoo::{Chart, Client, Quote, Split};
 
 /// How many OpenFIGI candidates are tried on Yahoo before giving up.
 const MAX_CANDIDATES: usize = 5;
@@ -209,6 +210,8 @@ fn jan1(year: i32) -> i64 {
 // Spec: PRC-4, PRC-5, PRC-8, PRC-11
 pub async fn fetch(client: &Client, needs: &[Need], known: &BTreeMap<String, SymbolInfo>, current_year: i32, now: i64) -> Fetched {
     let mut out = Fetched::default();
+    // Split events Yahoo knows per ISIN, to un-adjust Nasdaq's closes as well.
+    let mut splits: BTreeMap<String, Vec<Split>> = BTreeMap::new();
     for n in needs {
         let fail = |reason: String| Failure { isin: n.isin.clone(), name: n.name.clone(), reason };
         let (from, to) = (jan1(n.first_year) - 15 * 86_400, now + 86_400);
@@ -278,6 +281,7 @@ pub async fn fetch(client: &Client, needs: &[Need], known: &BTreeMap<String, Sym
                 continue;
             }
         };
+        splits.insert(n.isin.clone(), chart.splits.clone());
         let (cur, divisor) = major_currency(&chart.currency);
         let mut info = info;
         info.currency = cur.clone();
@@ -296,13 +300,72 @@ pub async fn fetch(client: &Client, needs: &[Need], known: &BTreeMap<String, Sym
         if let Some((p, date)) = latest {
             closes.push(close(current_year, date, p));
         }
-        if closes.is_empty() {
-            out.failures.push(fail(format!("{}: no prices in the period held", info.symbol)));
-        }
         out.symbols.insert(n.isin.clone(), info);
         out.closes.insert(n.isin.clone(), (n.name.clone(), closes));
     }
+    fill_from_nasdaq(&mut out, needs, &splits, current_year, now).await;
+    for n in needs {
+        if out.closes.get(&n.isin).is_none_or(|(_, cs)| cs.is_empty())
+            && !out.failures.iter().any(|f| f.isin == n.isin)
+        {
+            out.failures.push(Failure { isin: n.isin.clone(), name: n.name.clone(), reason: "No prices in the period held.".into() });
+        }
+    }
     out
+}
+
+/// Year ends Yahoo has no close for, taken from Nasdaq Nordic's official prices
+/// when it lists the ISIN. An ISIN that gets prices this way loses its Yahoo
+/// failure: it is no longer missing anything Nasdaq could give.
+// Spec: PRC-14
+async fn fill_from_nasdaq(
+    out: &mut Fetched,
+    needs: &[Need],
+    splits: &BTreeMap<String, Vec<Split>>,
+    current_year: i32,
+    now: i64,
+) {
+    let Ok(nasdaq) = nasdaq::Client::new() else { return };
+    let today = crate::yahoo::civil_date(now, 0);
+    for n in needs {
+        let have: BTreeSet<i32> =
+            out.closes.get(&n.isin).map(|(_, cs)| cs.iter().map(|c| c.year).collect()).unwrap_or_default();
+        let missing: Vec<i32> = (n.first_year..=current_year).filter(|y| !have.contains(y)).collect();
+        let (Some(first), Some(last)) = (missing.first(), missing.last()) else { continue };
+        let Ok(Some(inst)) = nasdaq.find(&n.isin).await else { continue };
+        let to = std::cmp::min(format!("{last}-12-31"), today.clone());
+        let Ok(bars) = nasdaq.closes(&inst, &format!("{}-12-01", first), &to).await else { continue };
+        let chart = Chart {
+            symbol: format!("Nasdaq {}", inst.symbol),
+            currency: inst.currency.clone(),
+            exchange: "Nasdaq Nordic".into(),
+            bars,
+            splits: splits.get(&n.isin).cloned().unwrap_or_default(),
+            last_price: None,
+            last_date: None,
+        };
+        let (cur, divisor) = major_currency(&chart.currency);
+        let added: Vec<Close> = missing
+            .iter()
+            .filter_map(|&y| {
+                // The current year takes the latest close; past years their last one.
+                let (date, close) = if y == current_year {
+                    let b = chart.bars.iter().rev().find(|b| b.date.starts_with(&format!("{y}-")))?;
+                    (b.date.clone(), b.close)
+                } else {
+                    close_at_year_end(&chart, y)?
+                };
+                Some(Close { year: y, date, native: close / divisor, currency: cur.clone(), symbol: chart.symbol.clone() })
+            })
+            .collect();
+        if added.is_empty() {
+            continue;
+        }
+        let entry = out.closes.entry(n.isin.clone()).or_insert_with(|| (n.name.clone(), Vec::new()));
+        entry.1.extend(added);
+        entry.1.sort_by_key(|c| c.year);
+        out.failures.retain(|f| f.isin != n.isin);
+    }
 }
 
 /// Convert fetched closes to DKK prices. `rate` gives micro-DKK per unit of a

@@ -1,12 +1,9 @@
-//! The app's persisted state: transactions, the positivliste, per-instrument tax
-//! classification overrides and year-end prices.
-//!
-//! Stored as one JSON document in the app data directory and written atomically
-//! (temp file, then rename). That is plenty for a personal ledger of a few thousand
-//! rows, and it keeps the Android build free of native dependencies.
+//! The app's data: transactions, the positivliste, tax classification overrides,
+//! prices, symbols and exchange rates. The app works on this in memory; it is
+//! stored in SQLite through Diesel (`db`).
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -110,7 +107,7 @@ pub struct ImportRecord {
     pub updated: usize,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Ledger {
     pub version: u32,
@@ -139,6 +136,8 @@ pub struct Ledger {
     /// ISIN → year → market price. Manual `prices` take precedence.
     pub market_prices: BTreeMap<String, BTreeMap<i32, MarketPrice>>,
     pub market_updated_at: Option<u64>,
+    /// ISIN → year → where a manual price came from (e.g. a statement).
+    pub price_notes: BTreeMap<String, BTreeMap<i32, String>>,
     /// ECB reference rates: currency → date → micro-DKK per unit.
     pub fx_reference: BTreeMap<String, BTreeMap<String, i64>>,
     /// Currency → year → when its reference rates were last fetched (Unix time).
@@ -156,23 +155,11 @@ pub struct MergeStats {
 }
 
 impl Ledger {
-    pub fn load(path: &Path) -> Result<Ledger, String> {
-        match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| format!("Could not read the ledger at {}: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Ok(Ledger { version: LEDGER_VERSION, ..Default::default() })
-            }
-            Err(e) => Err(e.to_string()),
-        }
-    }
-
-    // Spec: APP-3
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        let tmp: PathBuf = path.with_extension("json.tmp");
-        let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    /// Read a ledger from the JSON file earlier versions kept. Only used to move
+    /// it into the database (`db::migrate_from_json`) and by tools.
+    pub fn load_json(path: &Path) -> Result<Ledger, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("Could not read the ledger at {}: {e}", path.display()))
     }
 
     /// Insert or update transactions by key. A newer export of the same row (for

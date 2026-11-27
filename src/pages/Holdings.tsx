@@ -10,7 +10,7 @@ import {
   type PriceUpdate,
   type Report,
 } from "../api";
-import { dkk, dkkExact, dkkSigned, formatDate, oreToInput, parseKroner, qty, signClass } from "../format";
+import { dkk, dkkExact, dkkSigned, formatDate, oreToInput, parseKroner, percent, qty, signClass } from "../format";
 
 const CLASS_LABEL: Record<Classification, string> = {
   realisation: "Realisation · aktieindkomst",
@@ -20,7 +20,14 @@ const CLASS_LABEL: Record<Classification, string> = {
 };
 const SELECTABLE: Classification[] = ["realisation", "lagerAktie", "lagerKapital"];
 
-// Spec: HLD-1, HLD-6
+const SHORT_CLASS: Record<Classification, { label: string; tone: string }> = {
+  realisation: { label: "Realisation", tone: "realised" },
+  lager: { label: "Lager", tone: "lager" },
+  lagerAktie: { label: "Lager · A", tone: "lager" },
+  lagerKapital: { label: "Lager · K", tone: "kapital" },
+};
+
+// Spec: HLD-1, HLD-6, HLD-7
 export function Holdings({
   report,
   marketUpdatedAt,
@@ -34,6 +41,7 @@ export function Holdings({
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [update, setUpdate] = useState<PriceUpdate | null>(null);
+  const [openIsin, setOpenIsin] = useState<string | null>(null);
 
   const updatePrices = async () => {
     setUpdating(true);
@@ -101,19 +109,27 @@ export function Holdings({
         )}
       </div>
       {error && <div className="callout error">{error}</div>}
-      {list.length === 0 && <div className="card muted">No holdings in the selected depot(s).</div>}
-      {list.map((i) => (
-        <InstrumentCard
-          key={i.isin}
-          inst={i}
+      {list.length === 0 ? (
+        <div className="card muted">No holdings in this account.</div>
+      ) : (
+        <HoldingsTable
+          list={list}
           currentYear={report.currentYear}
-          accountKind={DEPOT_KIND_LABEL[report.account.kind]}
-          onClassify={(c) => wrap(api.setClassification(i.isin, c))}
-          onPrice={(y, p) => wrap(api.setPrice(i.isin, y, p))}
-          onSymbol={(s) => wrap(api.setSymbol(i.isin, s))}
-          onCost={(key, c) => wrap(api.setTransferCost(key, c))}
+          openIsin={openIsin}
+          onToggle={(isin) => setOpenIsin(openIsin === isin ? null : isin)}
+          detail={(i) => (
+            <InstrumentCard
+              inst={i}
+              currentYear={report.currentYear}
+              accountKind={DEPOT_KIND_LABEL[report.account.kind]}
+              onClassify={(c) => wrap(api.setClassification(i.isin, c))}
+              onPrice={(y, p) => wrap(api.setPrice(i.isin, y, p))}
+              onSymbol={(s) => wrap(api.setSymbol(i.isin, s))}
+              onCost={(key, c) => wrap(api.setTransferCost(key, c))}
+            />
+          )}
         />
-      ))}
+      )}
     </div>
   );
 }
@@ -243,7 +259,130 @@ function InstrumentCard({
 }
 
 // Spec: PRC-10
+/** One row per holding with its figures for the current year; a row opens the holding below it. */
+// Spec: HLD-7, OVR-7
+function HoldingsTable({
+  list,
+  currentYear,
+  openIsin,
+  onToggle,
+  detail,
+}: {
+  list: InstrumentReport[];
+  currentYear: number;
+  openIsin: string | null;
+  onToggle: (isin: string) => void;
+  detail: (i: InstrumentReport) => React.ReactNode;
+}) {
+  const now = (i: InstrumentReport) => i.years.find((y) => y.year === currentYear) ?? i.years[i.years.length - 1];
+  const rows = list.map((i) => {
+    const y = now(i);
+    const value = y?.valueEnd ?? null;
+    return { i, y, value, gain: value != null && y ? value - y.cost : null, thisYear: y?.growth ?? null };
+  });
+  const missing = rows.filter((r) => r.y && r.y.qty !== 0 && r.value == null).map((r) => r.i.name);
+  const totalValue = rows.reduce((s, r) => s + (r.value ?? 0), 0);
+  const totalCost = rows.reduce((s, r) => s + (r.value != null ? (r.y?.cost ?? 0) : 0), 0);
+  const totalGain = rows.reduce((s, r) => s + (r.gain ?? 0), 0);
+  const totalYear = rows.reduce((s, r) => s + (r.thisYear ?? 0), 0);
+  const yearMissing = rows.filter((r) => r.y && r.thisYear == null).length > 0;
+  const mark = (incomplete: boolean) => (incomplete ? <span className="unknown-mark incomplete"> + ?</span> : null);
+  const unknown = <span className="incomplete" title="No price">?</span>;
+
+  return (
+    <div className="card flush">
+      <div className="table-wrap">
+        <table className="num-table holdings-table">
+          <thead>
+            <tr>
+              <th>Holding</th>
+              <th>Treatment</th>
+              <th>Units</th>
+              <th>Cost basis</th>
+              <th>Price</th>
+              <th>Value</th>
+              <th>Weight</th>
+              <th>Gain</th>
+              <th>{currentYear}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ i, y, value, gain, thisYear }) => {
+              const open = openIsin === i.isin;
+              const cls = SHORT_CLASS[i.classification];
+              const flagged = i.warnings.length > 0 || i.costNeeded.some((c) => c.cost == null);
+              return [
+                <tr
+                  key={i.isin}
+                  className={`holding-row ${open ? "open" : ""}`}
+                  onClick={() => onToggle(i.isin)}
+                  aria-expanded={open}
+                >
+                  <td className="text" title={`${i.name} · ${i.isin}${i.symbol ? ` · ${i.symbol.symbol}` : ""}`}>
+                    <div className="holding-name">
+                      <span className="chevron" aria-hidden="true">
+                        {open ? "▾" : "▸"}
+                      </span>
+                      {i.name || i.isin}
+                      {flagged && <span className="incomplete"> ⚠</span>}
+                      <span className="muted small mono holding-symbol">{i.symbol?.symbol ?? i.isin}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <span className={`badge ${cls.tone}`}>{cls.label}</span>
+                  </td>
+                  <td>{y ? qty(y.qty) : "–"}</td>
+                  <td>{y ? dkk(y.cost) : "–"}</td>
+                  <td>{y?.price != null ? dkkExact(y.price) : y?.priceNeeded ? unknown : "–"}</td>
+                  <td>{value != null ? dkk(value) : y?.priceNeeded ? unknown : "–"}</td>
+                  <td>{value != null && totalValue > 0 ? percent(value / totalValue) : ""}</td>
+                  <td className={signClass(gain)}>{gain != null ? dkkSigned(gain) : y?.priceNeeded ? unknown : "–"}</td>
+                  <td className={signClass(thisYear)}>{thisYear != null ? dkkSigned(thisYear) : unknown}</td>
+                </tr>,
+                open && (
+                  <tr key={`${i.isin}-detail`} className="holding-detail">
+                    <td colSpan={9}>{detail(i)}</td>
+                  </tr>
+                ),
+              ];
+            })}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td className="text" colSpan={3}>
+                Total
+                {missing.length > 0 && (
+                  <div className="small incomplete">Leaves out {missing.join(", ")}: no price</div>
+                )}
+              </td>
+              <td>
+                {dkk(totalCost)}
+                {mark(missing.length > 0)}
+              </td>
+              <td />
+              <td>
+                {dkk(totalValue)}
+                {mark(missing.length > 0)}
+              </td>
+              <td />
+              <td className={missing.length ? "incomplete" : signClass(totalGain)}>
+                {dkkSigned(totalGain)}
+                {mark(missing.length > 0)}
+              </td>
+              <td className={yearMissing ? "incomplete" : signClass(totalYear)}>
+                {dkkSigned(totalYear)}
+                {mark(yearMissing)}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function marketTitle(y: InstrumentYear): string | undefined {
+  if (y.priceSource === "manual" && y.priceNote) return y.priceNote;
   const m = y.market;
   if (!m) return undefined;
   const native = new Intl.NumberFormat("da-DK", { maximumFractionDigits: 4 }).format(m.native);

@@ -64,6 +64,50 @@ export interface PriceUpdate {
   failures: { isin: string; name: string; reason: string }[];
 }
 
+export type ReaderProvider = "openRouter" | "anthropic";
+
+export interface ReaderSettings {
+  provider: ReaderProvider;
+  model: string;
+  defaultModel: string;
+  modelOverride: string | null;
+  openrouterKeySet: boolean;
+  anthropicKeySet: boolean;
+  /** A key is set for the chosen service. */
+  ready: boolean;
+}
+
+export const PROVIDER_LABEL: Record<ReaderProvider, string> = { openRouter: "OpenRouter", anthropic: "Anthropic" };
+
+export interface StatementProposal {
+  name: string;
+  isin: string | null;
+  matchedBy: "isin" | "name" | "none";
+  ledgerIsin: string | null;
+  ledgerName: string | null;
+  units: number | null;
+  ledgerUnits: number | null;
+  unitsDiffer: boolean;
+  /** Proposed price per unit, øre. */
+  price: number | null;
+  basis: string;
+  current: number | null;
+  currentSource: "manual" | "market" | null;
+  problem: string | null;
+  selected: boolean;
+}
+
+export interface StatementResult {
+  fileName: string;
+  asOf: string | null;
+  year: number | null;
+  documentKind: string;
+  account: string | null;
+  notes: string;
+  problem: string | null;
+  proposals: StatementProposal[];
+}
+
 export interface FxNeed {
   currency: string;
   year: number;
@@ -124,6 +168,8 @@ export interface InstrumentYear {
   growth: number | null;
   price: number | null;
   priceSource: "manual" | "market" | null;
+  /** Where a manual price came from, e.g. a statement. */
+  priceNote: string | null;
   market: MarketPrice | null;
   priceNeeded: boolean;
 }
@@ -195,6 +241,8 @@ export interface Status {
   imports: ImportRecord[];
   positivliste: PositivlisteSummary | null;
   marketUpdatedAt: number | null;
+  /** The statement reader's settings (the keys themselves never reach the interface). */
+  reader: ReaderSettings;
   dataPath: string;
 }
 
@@ -231,6 +279,12 @@ export const api = {
   /** ECB reference rates for every currency and year the ledger needs. */
   fetchFxRates: () => invoke<{ currencies: string[]; days: number }>("fetch_fx_rates"),
   setSymbol: (isin: string, symbol: string | null) => invoke<void>("set_symbol", { isin, symbol }),
+  setApiKey: (provider: ReaderProvider, key: string | null) => invoke<void>("set_api_key", { provider, key }),
+  setReader: (provider: ReaderProvider, model: string | null) => invoke<void>("set_reader", { provider, model }),
+  /** Sends the file to the chosen service to be read; registers nothing. */
+  readStatement: (file: File) => sendFile<StatementResult>("read_statement", file),
+  registerStatementPrices: (confirmed: { isin: string; year: number; price: number; note: string }[]) =>
+    invoke<number>("register_statement_prices", { confirmed }),
   clearTransactions: () => invoke<void>("clear_transactions"),
 };
 

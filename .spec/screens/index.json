@@ -6,7 +6,16 @@
   "requirements": [
     {
       "id": "UI-1",
-      "text": "The app has four sections: Overview, Holdings, Ledger and Data."
+      "text": "The app has five sections: Overview, Holdings, Ledger, Data and Settings.",
+      "history": [
+        {
+          "version": 1,
+          "text": "The app has four sections: Overview, Holdings, Ledger and Data.",
+          "reason": "The user wants the reader configured only in the app, on a page of its own: no environment variables.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
     },
     {
       "id": "UI-2",
@@ -23,6 +32,10 @@
     {
       "id": "UI-5",
       "text": "Until a transaction is imported only Data can be opened, with a welcome."
+    },
+    {
+      "id": "UI-6",
+      "text": "On a computer the app uses the full width of its window."
     }
   ]
 }

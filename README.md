@@ -51,7 +51,9 @@ Android.
   ISIN and picks the listing Nordnet trades: Copenhagen for DK, NYSE/Nasdaq for
   US, Xetra first for UCITS ETFs. When Yahoo's ISIN search finds nothing, or only
   a listing on a worse exchange, OpenFIGI's tickers for the ISIN are tried on
-  Yahoo in the same order. You can override the symbol per holding. It then
+  Yahoo in the same order. Year-ends Yahoo has no close for (older prices of Danish
+  investment funds, for example) come from Nasdaq Nordic's official prices. You can
+  override the symbol per holding. It then
   stores:
   - the last close on or before 31 December for every year held, un-adjusted for
     later splits (Yahoo's history is split-adjusted) and converted to DKK at the
@@ -60,6 +62,21 @@ Android.
 
   A price you type in always wins. Try it from the terminal with
   `cargo run --example yahoo_probe -- <ISIN>…` in `src-tauri/`.
+- **Statements read by a language model.** Drop annual or depot statements (PDF,
+  images, text) on the Data screen. The model reads each holding's value at the
+  statement's date with a JSON-schema structured output. The app then checks the
+  date is a year end, matches by ISIN (or name, marked), converts to DKK at the ECB
+  rate of that date and compares units with the ledger. It proposes year-end prices
+  for you to confirm. Registered prices are manual prices that say which statement
+  they came from.
+  - **Settings page:** *Read with* picks **OpenRouter** (default, model
+    `anthropic/claude-opus-5.5`) or **Anthropic's API** directly (model
+    `claude-opus-5-5`), with a model override and one API key per service. That
+    page is the only place these are set: no environment variables.
+  - **Keys** are kept on the device in the app's database (mode 600) and never
+    given to the interface.
+  - **Try it read-only** with the app's own settings, from `src-tauri/`:
+    `cargo run --example read_statement -- <file> "$HOME/Library/Application Support/dk.madsbuch.wallstreet"`.
 - **Foreign-currency settlement.** Amounts settled in EUR, USD and other currencies
   are converted at the **ECB euro reference rate of the trade date** (the closest
   earlier business day on weekends and holidays). The app fetches these rates by
@@ -89,6 +106,25 @@ requests.
   spec's named value: colours, account types, the quantity scale, the
   conformance case count, the retry policy, the development suffix.
 - Both run with `bun test`, as part of `bun run test` and CI.
+
+## Persistence
+
+Everything, settings and API keys included, is stored in one SQLite database,
+`wallstreet.sqlite`, through the Diesel ORM. SQLite is compiled into the app
+(`libsqlite3-sys` with `bundled`), so macOS and Android use the same version.
+
+- **Schema:** `src-tauri/migrations/` defines the schema. The migrations are
+  embedded in the app and run when the database opens, and `src/schema.rs` holds
+  Diesel's table definitions. A round-trip test fails if the two disagree. To
+  change the schema, add a new migration; never edit one that has shipped.
+- **Changes:** the app works on the ledger in memory. A change is made on a copy,
+  and the tables it touched are written in one transaction. Only then does the copy
+  replace the ledger, so memory and disk never disagree.
+- **Upgrading from the JSON files:** on first start, an existing `ledger.json` and
+  `settings.json` are moved into the database in one transaction. They're then
+  renamed to `*.json.migrated` as a backup. To check the move on real data first,
+  without touching it, run from `src-tauri/`:
+  `cargo run --example migrate_check -- "$HOME/Library/Application Support/dk.madsbuch.wallstreet"`.
 
 ## How Lean is used
 
@@ -126,12 +162,13 @@ src-tauri/src/
   events.rs            ledger rows → model events (trades, dividends, corporate actions)
   fx.rs                foreign-currency conversion from the ledger's own FX rows
   positivliste.rs      SKAT Excel reader (calamine)
-  ledger.rs            persisted state (JSON in the app data dir)
+  ledger.rs            the app's data, worked on in memory
+  db.rs, schema.rs     SQLite persistence through Diesel; migrations/ is the schema
   analysis.rs          ledger → model → per-year report
   lib.rs               Tauri commands
 src-tauri/tests/       Lean conformance test + synthetic Nordnet fixture
 src-tauri/examples/    demo_report: headless end-to-end run on the fixture
-src/                   React UI (Overview, Holdings, Ledger, Data)
+src/                   React UI (Overview, Holdings, Ledger, Data, Settings)
 design/                logo master + brand guide
 ```
 
@@ -155,7 +192,7 @@ on the same machine:
 | | Production (DMG) | Development (`bun run app`) |
 | --- | --- | --- |
 | Identifier | `dk.madsbuch.wallstreet` | `dk.madsbuch.wallstreet.dev` (`src-tauri/tauri.dev.conf.json`) |
-| Ledger | `~/Library/Application Support/dk.madsbuch.wallstreet/ledger.json` | `~/Library/Application Support/dk.madsbuch.wallstreet.dev/dev/ledger.json` |
+| Database | `~/Library/Application Support/dk.madsbuch.wallstreet/wallstreet.sqlite` | `~/Library/Application Support/dk.madsbuch.wallstreet.dev/dev/wallstreet.sqlite` |
 | Browser storage key | `wallstreet.depots` | `wallstreet.dev.depots` |
 | UI | — | red **DEV** badge, window title "Wallstreet (dev)" |
 
@@ -215,12 +252,15 @@ you to allow it on first launch (right-click → Open).
 
 ## Data and privacy
 
-Everything stays on the device: `ledger.json` in the app data directory (shown on
+Everything stays on the device in one SQLite database, `wallstreet.sqlite`, in the
+app data directory (shown on
 the Data screen). The only network traffic is market data: "Update prices" sends
 ISINs and ticker symbols to Yahoo Finance (and ISINs Yahoo can't find to
-OpenFIGI, Bloomberg's open ISIN-to-ticker mapping), and fetching exchange rates sends
+OpenFIGI, Bloomberg's open ISIN-to-ticker mapping, and to Nasdaq Nordic), and fetching exchange rates sends
 currency codes and dates to the ECB. Quantities, amounts and account data are
-never sent. The webview itself can't make network calls; its CSP blocks them.
+never sent there. The one exception is a statement you drop on the Data screen:
+that file is sent to the service chosen on the Settings page (OpenRouter by
+default, or Anthropic's API) to be read, with your own API key. The webview itself can't make network calls; its CSP blocks them.
 
 ## Scope and limits
 

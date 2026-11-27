@@ -1,0 +1,133 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Statements",
+  "summary": "Year-end values read from financial statements the user drops into the app.",
+  "order": 4.5,
+  "description": "Some year-end values exist only in statements, such as Nordnet's annual statements for funds no market-data source still has. A language model reads a statement; the app checks what it read and proposes prices, which the user confirms.",
+  "stories": [
+    {
+      "id": "US-5",
+      "as": "an investor whose old year-end values exist only in PDF statements",
+      "want": "to drop the statements into the app and have the values registered",
+      "soThat": "I don't type prices in by hand",
+      "requirements": [
+        "#STM-1",
+        "#STM-4",
+        "#STM-7"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "STM-1",
+      "text": "The user can drop statements (PDF, PNG, JPEG, WebP or plain text) into the app, several at once, and Claude reads from each its date and every holding's name, ISIN, units, price and market value."
+    },
+    {
+      "id": "STM-2",
+      "text": "A statement is sent only when the user drops or picks it, only to the service chosen in settings (OpenRouter, or Anthropic's API directly), with the user's own API key for that service, and the app names the service and model where statements are dropped.",
+      "related": [
+        "#APP-4"
+      ],
+      "history": [
+        {
+          "version": 1,
+          "text": "A statement is sent to Anthropic's API only when the user drops or picks it, with the user's own API key, and the app says so where statements are dropped.",
+          "reason": "The user chose OpenRouter as the service that reads statements, as a setting in the app, with Anthropic's API kept as the alternative.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
+    },
+    {
+      "id": "STM-3",
+      "text": "API keys are kept on the device in the app's database, one per service; a key is never shown again, never given to the interface, and sent only to its own service.",
+      "history": [
+        {
+          "version": 1,
+          "text": "The API key is entered in the app and kept on the device outside the ledger; it is never shown again, never given to the interface, and sent only to Anthropic's API.",
+          "reason": "The user chose OpenRouter as the service that reads statements, as a setting in the app, with Anthropic's API kept as the alternative.",
+          "date": "2026-11-27"
+        },
+        {
+          "version": 2,
+          "text": "API keys are kept on the device outside the ledger, one per service; a key is never shown again, never given to the interface, and sent only to its own service.",
+          "reason": "All persistence moves to SQLite through the Diesel ORM, settings and API keys included, at the user's request.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 3
+    },
+    {
+      "id": "STM-4",
+      "text": "For each holding read, the app proposes a price per unit in DKK for the statement's year end: the market value divided by the units, or the price when there is no market value, converted at the reference rate of the statement's date when not in DKK.",
+      "related": [
+        "ledger/currency#FX-6",
+        "#PRC-9"
+      ]
+    },
+    {
+      "id": "STM-5",
+      "text": "Prices are proposed only from a statement dated between 24 and 31 December, for that year; a statement dated otherwise is read and shown, and proposes nothing."
+    },
+    {
+      "id": "STM-6",
+      "text": "Holdings are matched to the ledger by ISIN, or by name when the statement has no ISIN, and a match by name is marked; a holding the ledger doesn't have, or units that differ from the ledger's, are shown and flagged."
+    },
+    {
+      "id": "STM-7",
+      "text": "Nothing is registered until the user confirms; confirmed prices are manual prices that say which statement they came from, and can be changed or cleared like any other."
+    },
+    {
+      "id": "STM-8",
+      "text": "Statements are read by the model chosen in settings, `statements.model` on OpenRouter and `statements.anthropic-model` on Anthropic's API unless changed, with a structured output; a refused, cut-off or failed reading registers nothing and says why.",
+      "history": [
+        {
+          "version": 1,
+          "text": "Statements are read by `statements.model` with a structured output; a refused, cut-off or failed reading registers nothing and says why.",
+          "reason": "The user chose OpenRouter as the service that reads statements, as a setting in the app, with Anthropic's API kept as the alternative.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
+    },
+    {
+      "id": "STM-9",
+      "text": "The service that reads statements, its API key and the model are set on the app's Settings page, with OpenRouter as the default service; nothing else, such as an environment variable, configures them.",
+      "related": [
+        "#STM-2",
+        "#STM-3",
+        "screens#UI-1"
+      ],
+      "history": [
+        {
+          "version": 1,
+          "text": "The service that reads statements, its API key and the model are settings in the app, with OpenRouter as the default service.",
+          "reason": "The user wants the reader configured only in the app, on a page of its own: no environment variables.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
+    }
+  ],
+  "values": [
+    {
+      "id": "statements.model",
+      "type": "text",
+      "value": "anthropic/claude-opus-5.5",
+      "description": "The model that reads statements on OpenRouter, unless changed in settings.",
+      "history": [
+        {
+          "value": "claude-opus-5-5",
+          "reason": "The user chose OpenRouter as the service that reads statements, as a setting in the app, with Anthropic's API kept as the alternative.",
+          "date": "2026-11-27"
+        }
+      ]
+    },
+    {
+      "id": "statements.anthropic-model",
+      "type": "text",
+      "value": "claude-opus-5-5",
+      "description": "The model that reads statements on Anthropic's API, unless changed in settings."
+    }
+  ]
+}

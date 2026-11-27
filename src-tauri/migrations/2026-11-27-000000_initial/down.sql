@@ -1,0 +1,14 @@
+DROP TABLE settings;
+DROP TABLE fx_fetched;
+DROP TABLE fx_reference;
+DROP TABLE market_prices;
+DROP TABLE symbols;
+DROP TABLE transfer_costs;
+DROP TABLE manual_fx_rates;
+DROP TABLE manual_prices;
+DROP TABLE depots;
+DROP TABLE classification_overrides;
+DROP TABLE positivliste;
+DROP TABLE imports;
+DROP TABLE transactions;
+DROP TABLE meta;

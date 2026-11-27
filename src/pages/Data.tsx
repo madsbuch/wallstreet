@@ -10,6 +10,7 @@ import {
   type Report,
   type Status,
 } from "../api";
+import { Statements } from "../components/Statements";
 import { formatDate, parseRate, rateToInput } from "../format";
 
 type Log = { kind: "ok" | "error"; text: string; details?: string[] };
@@ -17,7 +18,17 @@ type Log = { kind: "ok" | "error"; text: string; details?: string[] };
 const KINDS = Object.keys(DEPOT_KIND_LABEL) as DepotKind[];
 
 // Spec: DAT-1, DAT-4, DAT-5
-export function Data({ status, report, onChanged }: { status: Status; report: Report | null; onChanged: () => void }) {
+export function Data({
+  status,
+  report,
+  onChanged,
+  onGoToSettings,
+}: {
+  status: Status;
+  report: Report | null;
+  onChanged: () => void;
+  onGoToSettings: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<Log[]>([]);
   const [confirming, setConfirming] = useState(false);
@@ -118,6 +129,8 @@ export function Data({ status, report, onChanged }: { status: Status; report: Re
           In a frit depot, funds on the list are lager under aktieindkomst. Importing a new list replaces the old one.
         </FileCard>
       </div>
+
+      <Statements reader={status.reader} onChanged={onChanged} onGoToSettings={onGoToSettings} />
 
       {log.length > 0 && (
         <section className="card">

@@ -10,7 +10,16 @@
     },
     {
       "id": "HLD-2",
-      "text": "Each holding shows its symbol, its tax treatment and, per year, its units, cost basis, price, value and gain."
+      "text": "An opened holding shows its symbol, its tax treatment and, per year, its units, cost basis, price, value and gain.",
+      "history": [
+        {
+          "version": 1,
+          "text": "Each holding shows its symbol, its tax treatment and, per year, its units, cost basis, price, value and gain.",
+          "reason": "A card per holding with every year took too much room to see the current holdings at a glance; the per-year detail is shown when a holding is opened.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
     },
     {
       "id": "HLD-3",
@@ -30,6 +39,14 @@
       "related": [
         "#PRC-1",
         "#PRC-11"
+      ]
+    },
+    {
+      "id": "HLD-7",
+      "text": "Holdings opens on a compact table of the current holdings, one row each, with name, tax treatment, units, cost basis, price, value, share of the account's value, gain since bought and gain this year, and a total row; a row opens the holding.",
+      "related": [
+        "#HLD-2",
+        "#OVR-7"
       ]
     }
   ]

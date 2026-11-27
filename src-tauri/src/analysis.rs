@@ -55,6 +55,8 @@ pub struct InstrumentYear {
     /// Year-end price used (øre per unit): manual if entered, else market.
     pub price: Option<i64>,
     pub price_source: Option<PriceSource>,
+    /// Where a manual price came from, when known (a statement).
+    pub price_note: Option<String>,
     /// The market price for the year, if fetched (also when overridden).
     pub market: Option<MarketPrice>,
     /// True when the position is open at year end, so a price is needed.
@@ -328,6 +330,12 @@ pub fn build_report(ledger: &Ledger, account: &Account) -> Report {
                     growth: growth.map(to_i64),
                     price: effective(isin, r.year).map(|(p, _)| p),
                     price_source: effective(isin, r.year).map(|(_, s)| s),
+                    price_note: ledger
+                        .price_notes
+                        .get(isin)
+                        .and_then(|m| m.get(&r.year))
+                        .filter(|_| ledger.prices.get(isin).is_some_and(|m| m.contains_key(&r.year)))
+                        .cloned(),
                     market: ledger.market_prices.get(isin).and_then(|m| m.get(&r.year)).cloned(),
                     price_needed,
                 });

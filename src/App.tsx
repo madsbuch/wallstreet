@@ -4,16 +4,22 @@ import { LogoMark, Wordmark } from "./components/Logo";
 import { Data } from "./pages/Data";
 import { Holdings } from "./pages/Holdings";
 import { Overview } from "./pages/Overview";
+import { Settings } from "./pages/Settings";
 import { Transactions } from "./pages/Transactions";
 import "./styles.css";
 
-type Tab = "overview" | "holdings" | "transactions" | "data";
+type Tab = "overview" | "holdings" | "transactions" | "data" | "settings";
 // Spec: UI-1
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "M4 19V9m6 10V5m6 14v-7m4 7H2" },
   { id: "holdings", label: "Holdings", icon: "M3 7h18M3 12h18M3 17h12" },
   { id: "transactions", label: "Ledger", icon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" },
   { id: "data", label: "Data", icon: "M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3" },
+  {
+    id: "settings",
+    label: "Settings",
+    icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 9v0a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 2z",
+  },
 ];
 
 // Dev builds use their own key so they never share browser storage with production.
@@ -78,7 +84,7 @@ export default function App() {
 
   const empty = status != null && status.transactionCount === 0;
   const noAccounts = status != null && !empty && status.accounts.length === 0;
-  const activeTab: Tab = empty || noAccounts ? "data" : tab;
+  const activeTab: Tab = (empty || noAccounts) && tab !== "settings" ? "data" : tab;
 
   return (
     <div className="app">
@@ -98,7 +104,7 @@ export default function App() {
               key={t.id}
               className={activeTab === t.id ? "tab active" : "tab"}
               aria-current={activeTab === t.id ? "page" : undefined}
-              disabled={(empty || noAccounts) && t.id !== "data"}
+              disabled={(empty || noAccounts) && t.id !== "data" && t.id !== "settings"}
               onClick={() => setTab(t.id)}
             >
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -115,8 +121,10 @@ export default function App() {
         {empty && <Welcome />}
         {!status ? (
           !error && <div className="muted">Loading…</div>
+        ) : activeTab === "settings" ? (
+          <Settings status={status} onChanged={refresh} />
         ) : activeTab === "data" || !report ? (
-          <Data status={status} report={report} onChanged={refresh} />
+          <Data status={status} report={report} onChanged={refresh} onGoToSettings={() => setTab("settings")} />
         ) : activeTab === "overview" ? (
           <Overview report={report} onGoToHoldings={() => setTab("holdings")} />
         ) : activeTab === "holdings" ? (

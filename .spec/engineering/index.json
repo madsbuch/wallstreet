@@ -50,6 +50,20 @@
     {
       "id": "ENG-10",
       "text": "Constants in the code that the spec names as values are tested against the spec."
+    },
+    {
+      "id": "ENG-11",
+      "text": "Persistence goes through the Diesel ORM to SQLite, compiled into the app; the schema is defined by migrations embedded in the app and run at start, and every change is written in one transaction.",
+      "related": [
+        "#APP-3"
+      ]
+    },
+    {
+      "id": "ENG-12",
+      "text": "On first start with a database, an existing JSON ledger and settings file are moved into it in one transaction and kept beside it, renamed, as a backup; nothing is lost if the move fails.",
+      "related": [
+        "#APP-3"
+      ]
     }
   ],
   "values": [

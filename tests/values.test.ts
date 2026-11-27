@@ -104,6 +104,14 @@ describe("constants follow the spec's named values", () => {
     expect(`${intConst(yahoo, /pub const RETRY_PAUSE_MS: u64 = ([\d_]+);/)}ms`).toBe(pause);
   });
 
+  // Spec: STM-8
+  test("the default models that read statements", () => {
+    const openrouter = read("src-tauri/src/settings.rs").match(/pub const OPENROUTER_DEFAULT_MODEL: &str = "([^"]+)";/);
+    expect(openrouter?.[1]).toBe(String(value("statements.model").value));
+    const anthropic = read("src-tauri/src/claude.rs").match(/pub const DEFAULT_MODEL: &str = "([^"]+)";/);
+    expect(anthropic?.[1]).toBe(String(value("statements.anthropic-model").value));
+  });
+
   // Spec: DEV-1, DEV-4
   test("development identity", () => {
     const suffix = String(value("dev.identifier-suffix").value);

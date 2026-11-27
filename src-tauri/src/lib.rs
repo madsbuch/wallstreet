@@ -1,15 +1,23 @@
 pub mod accounts;
 pub mod analysis;
+pub mod db;
+pub mod claude;
 pub mod ecb;
 pub mod events;
 pub mod fx;
 pub mod ledger;
 pub mod market;
 pub mod model;
+pub mod nasdaq;
 pub mod nordnet;
 pub mod openfigi;
+pub mod openrouter;
 pub mod positivliste;
 pub mod rates;
+pub mod schema;
+pub mod reader;
+pub mod settings;
+pub mod statements;
 pub mod yahoo;
 
 use std::path::PathBuf;
@@ -19,21 +27,41 @@ use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{Manager, State};
 
+use db::Table;
 use ledger::{now_unix, Classification, DepotKind, ImportRecord, Ledger, MergeStats};
 use positivliste::Positivliste;
 
 struct AppState {
+    /// The working copy of the ledger; the database is its storage.
     ledger: Mutex<Ledger>,
-    path: PathBuf,
+    db: Mutex<diesel::sqlite::SqliteConnection>,
+    db_path: PathBuf,
+    settings: Mutex<settings::Settings>,
 }
 
 impl AppState {
-    /// Run `f` on the ledger and persist the result.
-    fn update<T>(&self, f: impl FnOnce(&mut Ledger) -> Result<T, String>) -> Result<T, String> {
+    /// Change the ledger: `f` works on a copy, the tables it touched are written in
+    /// one transaction, and only then does the copy become the ledger.
+    // Spec: ENG-11
+    fn update<T>(&self, tables: &[Table], f: impl FnOnce(&mut Ledger) -> Result<T, String>) -> Result<T, String> {
         let mut ledger = self.ledger.lock().map_err(|e| e.to_string())?;
-        let out = f(&mut ledger)?;
-        ledger.save(&self.path)?;
+        let mut next = ledger.clone();
+        let out = f(&mut next)?;
+        let mut conn = self.db.lock().map_err(|e| e.to_string())?;
+        db::save(&mut conn, &next, tables)?;
+        *ledger = next;
         Ok(out)
+    }
+
+    /// Change the settings the same way.
+    fn update_settings(&self, f: impl FnOnce(&mut settings::Settings)) -> Result<(), String> {
+        let mut current = self.settings.lock().map_err(|e| e.to_string())?;
+        let mut next = current.clone();
+        f(&mut next);
+        let mut conn = self.db.lock().map_err(|e| e.to_string())?;
+        db::save_settings(&mut conn, &next)?;
+        *current = next;
+        Ok(())
     }
 }
 
@@ -86,7 +114,7 @@ async fn ingest_transactions(request: Request<'_>, state: State<'_, AppState>) -
     let parsed = nordnet::parse(&bytes)?;
     let rows = parsed.transactions.len();
     let mut warnings = parsed.warnings;
-    let stats = state.update(|l| {
+    let stats = state.update(&[Table::Transactions, Table::Imports], |l| {
         let stats = l.merge(parsed.transactions);
         l.imports.push(ImportRecord {
             file_name: file_name.clone(),
@@ -129,7 +157,7 @@ async fn ingest_positivliste(request: Request<'_>, state: State<'_, AppState>) -
     let entries = positivliste::parse(bytes)?;
     let list = Positivliste { source_file, imported_at_unix: now_unix(), entries };
     let summary = PositivlisteSummary::from(&list);
-    state.update(|l| {
+    state.update(&[Table::Positivliste], |l| {
         l.positivliste = Some(list);
         Ok(())
     })?;
@@ -145,6 +173,8 @@ struct Status {
     imports: Vec<ImportRecord>,
     positivliste: Option<PositivlisteSummary>,
     market_updated_at: Option<u64>,
+    /// The statement reader's settings; never the keys themselves.
+    reader: settings::ReaderView,
     data_path: String,
 }
 
@@ -158,7 +188,8 @@ fn get_status(state: State<'_, AppState>) -> Result<Status, String> {
         imports: l.imports.iter().rev().take(20).cloned().collect(),
         positivliste: l.positivliste.as_ref().map(PositivlisteSummary::from),
         market_updated_at: l.market_updated_at,
-        data_path: state.path.display().to_string(),
+        reader: state.settings.lock().map_err(|e| e.to_string())?.view(),
+        data_path: state.db_path.display().to_string(),
     })
 }
 
@@ -186,7 +217,7 @@ async fn ensure_rates(
     }
     let fetched = rates::fetch(&missing, &yahoo::civil_date(market::now(), 0)).await?;
     let summary = rates::Fetched { rates: Default::default(), covered: Default::default(), ..fetched.clone() };
-    state.update(|l| {
+    state.update(&[Table::FxReference, Table::FxFetched], |l| {
         rates::store(l, fetched, now_unix());
         Ok(())
     })?;
@@ -224,7 +255,7 @@ async fn update_market_prices(state: State<'_, AppState>) -> Result<PriceUpdate,
     if let Err(e) = ensure_rates(&state, fetched.currency_years()).await {
         failures.push(market::Failure { isin: String::new(), name: "Exchange rates".into(), reason: e });
     }
-    state.update(|l| {
+    state.update(&[Table::Symbols, Table::MarketPrices], |l| {
         for (isin, info) in fetched.symbols.clone() {
             // Never replace a symbol the user chose.
             if !l.symbols.get(&isin).is_some_and(|s| s.manual) || info.manual {
@@ -249,7 +280,7 @@ async fn update_market_prices(state: State<'_, AppState>) -> Result<PriceUpdate,
 // Spec: PRC-4
 #[tauri::command]
 fn set_symbol(isin: String, symbol: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(|l| {
+    state.update(&[Table::Symbols, Table::MarketPrices], |l| {
         l.market_prices.remove(&isin);
         match symbol.map(|s| s.trim().to_uppercase()).filter(|s| !s.is_empty()) {
             Some(s) => {
@@ -264,9 +295,67 @@ fn set_symbol(isin: String, symbol: Option<String>, state: State<'_, AppState>) 
 }
 
 // Spec: ACC-6
+/// Save (or with `None`, remove) the API key for a service. It is never sent back.
+// Spec: STM-3
+#[tauri::command]
+fn set_api_key(provider: settings::Provider, key: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
+    state.update_settings(|s| s.set_key(provider, key))
+}
+
+/// Choose the service that reads statements, and its model (`None` = its default).
+// Spec: STM-9
+#[tauri::command]
+fn set_reader(provider: settings::Provider, model: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
+    state.update_settings(|s| {
+        s.provider = provider;
+        s.set_model(provider, model);
+    })
+}
+
+/// Read one statement with the chosen service and propose year-end prices. Registers nothing.
+// Spec: STM-1, STM-2, STM-4, STM-8
+#[tauri::command]
+async fn read_statement(request: Request<'_>, state: State<'_, AppState>) -> Result<statements::StatementResult, String> {
+    let (file_name, bytes) = file_from_request(&request)?;
+    let reader_settings = {
+        let s = state.settings.lock().map_err(|e| e.to_string())?;
+        settings::Settings {
+            provider: s.provider,
+            openrouter_api_key: s.api_key(settings::Provider::OpenRouter),
+            anthropic_api_key: s.api_key(settings::Provider::Anthropic),
+            openrouter_model: s.openrouter_model.clone(),
+            anthropic_model: s.anthropic_model.clone(),
+        }
+    };
+    let reading = reader::read(&reader_settings, &file_name, &bytes).await?;
+    // Exchange rates for the statement's date, for values not in DKK.
+    let year: Option<i32> = reading.as_of.as_deref().and_then(|d| d.get(0..4)?.parse().ok());
+    let extra: std::collections::BTreeSet<(String, i32)> = reading
+        .holdings
+        .iter()
+        .flat_map(|h| [h.market_value_currency.clone(), h.price_currency.clone()])
+        .flatten()
+        .map(|c| c.trim().to_uppercase())
+        .filter(|c| !c.is_empty() && c != "DKK")
+        .filter_map(|c| Some((c, year?)))
+        .collect();
+    if !extra.is_empty() {
+        let _ = ensure_rates(&state, extra).await;
+    }
+    let l = state.ledger.lock().map_err(|e| e.to_string())?;
+    Ok(statements::propose(&l, &file_name, reading))
+}
+
+/// Register the prices the user confirmed.
+// Spec: STM-7
+#[tauri::command]
+fn register_statement_prices(confirmed: Vec<statements::Confirmed>, state: State<'_, AppState>) -> Result<usize, String> {
+    state.update(&[Table::ManualPrices], |l| Ok(statements::register(l, confirmed)))
+}
+
 #[tauri::command]
 fn set_depot_label(depot: String, label: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(|l| {
+    state.update(&[Table::Depots], |l| {
         match label.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
             Some(s) => l.depot_labels.insert(depot, s),
             None => l.depot_labels.remove(&depot),
@@ -287,7 +376,7 @@ fn list_transactions(state: State<'_, AppState>) -> Result<Vec<nordnet::Transact
 // Spec: ACC-1
 #[tauri::command]
 fn set_depot_kind(depot: String, kind: DepotKind, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(|l| {
+    state.update(&[Table::Depots], |l| {
         if kind == DepotKind::default() {
             l.depot_kinds.remove(&depot);
         } else {
@@ -302,7 +391,7 @@ fn set_depot_kind(depot: String, kind: DepotKind, state: State<'_, AppState>) ->
 #[tauri::command]
 fn set_fx_rate(currency: String, year: i32, rate: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
     let currency = currency.to_uppercase();
-    state.update(|l| {
+    state.update(&[Table::ManualFx], |l| {
         let m = l.fx_rates.entry(currency.clone()).or_default();
         match rate {
             Some(r) if r > 0 => {
@@ -323,7 +412,7 @@ fn set_fx_rate(currency: String, year: i32, rate: Option<i64>, state: State<'_, 
 // Spec: CA-7
 #[tauri::command]
 fn set_transfer_cost(key: String, cost: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(|l| {
+    state.update(&[Table::TransferCosts], |l| {
         match cost {
             Some(c) => l.transfer_costs.insert(key, c),
             None => l.transfer_costs.remove(&key),
@@ -335,7 +424,7 @@ fn set_transfer_cost(key: String, cost: Option<i64>, state: State<'_, AppState>)
 // Spec: MOD-3
 #[tauri::command]
 fn set_classification(isin: String, classification: Option<Classification>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(|l| {
+    state.update(&[Table::Overrides], |l| {
         match classification {
             Some(c) => l.overrides.insert(isin, c),
             None => l.overrides.remove(&isin),
@@ -348,7 +437,11 @@ fn set_classification(isin: String, classification: Option<Classification>, stat
 // Spec: PRC-9
 #[tauri::command]
 fn set_price(isin: String, year: i32, price: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(|l| {
+    state.update(&[Table::ManualPrices], |l| {
+        // A price typed by hand no longer comes from a statement.
+        if let Some(m) = l.price_notes.get_mut(&isin) {
+            m.remove(&year);
+        }
         let m = l.prices.entry(isin.clone()).or_default();
         match price {
             Some(p) => {
@@ -368,7 +461,7 @@ fn set_price(isin: String, year: i32, price: Option<i64>, state: State<'_, AppSt
 // Spec: LED-5
 #[tauri::command]
 fn clear_transactions(state: State<'_, AppState>) -> Result<(), String> {
-    state.update(|l| {
+    state.update(&[Table::Transactions, Table::Imports], |l| {
         l.transactions.clear();
         l.imports.clear();
         Ok(())
@@ -401,9 +494,20 @@ pub fn run() {
         .setup(|app| {
             let dir = data_dir(app)?;
             std::fs::create_dir_all(&dir)?;
-            let path = dir.join("ledger.json");
-            let ledger = Ledger::load(&path)?;
-            app.manage(AppState { ledger: Mutex::new(ledger), path });
+            // Spec: ENG-11, ENG-12
+            let db_path = dir.join(db::FILE_NAME);
+            let mut conn = db::open(&db_path)?;
+            if db::is_new(&mut conn)? {
+                db::migrate_from_json(&mut conn, &dir)?;
+            }
+            let ledger = db::load(&mut conn)?;
+            let settings = db::load_settings(&mut conn)?;
+            app.manage(AppState {
+                ledger: Mutex::new(ledger),
+                db: Mutex::new(conn),
+                db_path,
+                settings: Mutex::new(settings),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -420,6 +524,10 @@ pub fn run() {
             set_transfer_cost,
             update_market_prices,
             fetch_fx_rates,
+            set_api_key,
+            set_reader,
+            read_statement,
+            register_statement_prices,
             set_symbol,
             clear_transactions,
         ])

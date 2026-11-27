@@ -27,16 +27,22 @@
     },
     {
       "id": "PRC-6",
-      "text": "Only ISINs and ticker symbols are sent to Yahoo and OpenFIGI, never quantities, amounts or account data.",
+      "text": "Only ISINs and ticker symbols are sent to Yahoo, OpenFIGI and Nasdaq Nordic, never quantities, amounts or account data.",
       "history": [
         {
           "version": 1,
           "text": "Only ISINs and ticker symbols are sent to Yahoo, never quantities, amounts or account data.",
           "reason": "Yahoo's ISIN search misses some listings, so ISINs are also looked up at OpenFIGI.",
           "date": "2026-11-27"
+        },
+        {
+          "version": 2,
+          "text": "Only ISINs and ticker symbols are sent to Yahoo and OpenFIGI, never quantities, amounts or account data.",
+          "reason": "Yahoo lacks older prices of Danish investment funds, so ISINs are also looked up at Nasdaq Nordic.",
+          "date": "2026-11-27"
         }
       ],
-      "version": 2
+      "version": 3
     },
     {
       "id": "PRC-7",
@@ -79,6 +85,14 @@
       "text": "When Yahoo's ISIN search finds no listing, the symbol is built from OpenFIGI's tickers for the ISIN, trying the exchanges in the order `PRC-2` gives, and is kept only if Yahoo has prices for it.",
       "related": [
         "#PRC-2",
+        "#PRC-6"
+      ]
+    },
+    {
+      "id": "PRC-14",
+      "text": "When Yahoo has no close for a year end, or no listing at all, the close is taken from Nasdaq Nordic's official prices for the ISIN, un-adjusted for the later splits Yahoo knows of.",
+      "related": [
+        "#PRC-5",
         "#PRC-6"
       ]
     }

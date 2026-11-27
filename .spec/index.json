@@ -64,14 +64,27 @@
     },
     {
       "id": "APP-3",
-      "text": "All data is stored on the device, in one ledger file in the app's data directory."
+      "text": "All data, settings and API keys included, is stored on the device in one SQLite database in the app's data directory.",
+      "history": [
+        {
+          "version": 1,
+          "text": "All data is stored on the device, in one ledger file in the app's data directory.",
+          "reason": "All persistence moves to SQLite through the Diesel ORM, settings and API keys included, at the user's request.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2,
+      "related": [
+        "engineering#ENG-11"
+      ]
     },
     {
       "id": "APP-4",
-      "text": "The app makes no network requests other than fetching market prices and exchange rates.",
+      "text": "The app makes no network requests other than fetching market prices and exchange rates, and sending a statement the user drops to the service chosen for reading statements.",
       "related": [
         "#FX-10",
-        "#PRC-6"
+        "#PRC-6",
+        "statements#STM-2"
       ],
       "history": [
         {
@@ -79,9 +92,21 @@
           "text": "The app makes no network requests other than fetching market prices.",
           "reason": "Amounts settled in EUR and USD need the exchange rate of their trade date, which the ledger rarely has.",
           "date": "2026-11-27"
+        },
+        {
+          "version": 2,
+          "text": "The app makes no network requests other than fetching market prices and exchange rates.",
+          "reason": "Statements the user drops are read by Claude, which means sending them to Anthropic's API.",
+          "date": "2026-11-27"
+        },
+        {
+          "version": 3,
+          "text": "The app makes no network requests other than fetching market prices and exchange rates, and sending a statement the user drops to Anthropic's API to be read.",
+          "reason": "The user chose OpenRouter as the service that reads statements, as a setting in the app, with Anthropic's API kept as the alternative.",
+          "date": "2026-11-27"
         }
       ],
-      "version": 2
+      "version": 4
     },
     {
       "id": "APP-5",

@@ -2,13 +2,51 @@
 //! lack a price, and per holding its symbol and which years have market or manual
 //! prices. Prints no amounts.
 //!
-//!     cargo run --example diagnose -- <path to ledger.json>
+//!     cargo run --example diagnose -- <path to wallstreet.sqlite or an old ledger.json>
+//!     cargo run --example diagnose -- <path> --update
+//!
+//! `--update` first runs what "Update prices" does (Yahoo, OpenFIGI, ECB rates) on
+//! the loaded copy, in memory only: the file is never written (a database is read
+//! through a temporary copy).
 
-use wallstreet_lib::{accounts, analysis, ledger::Ledger};
+use std::collections::BTreeSet;
+
+use wallstreet_lib::{accounts, analysis, db, fx, ledger::{current_year, Ledger}, market, rates, yahoo};
 
 fn main() {
     let path = std::env::args().nth(1).expect("usage: diagnose <ledger.json>");
-    let l = Ledger::load(std::path::Path::new(&path)).expect("readable ledger");
+    let p = std::path::Path::new(&path);
+    let mut l = if path.ends_with(".json") {
+        Ledger::load_json(p).expect("readable ledger")
+    } else {
+        db::load_copy(p).expect("readable database").0
+    };
+    if std::env::args().any(|a| a == "--update") {
+        let (fetched, fx_result) = tauri::async_runtime::block_on(async {
+            let client = yahoo::Client::new().expect("http client");
+            let fetched = market::fetch(&client, &market::needs(&l), &l.symbols, current_year(), market::now()).await;
+            let mut wanted: BTreeSet<(String, i32)> = rates::ledger_needs(&l);
+            wanted.extend(fetched.currency_years());
+            let missing = rates::missing(&l, &wanted, current_year());
+            (fetched, rates::fetch(&missing, &yahoo::civil_date(market::now(), 0)).await)
+        });
+        match fx_result {
+            Ok(r) => rates::store(&mut l, r, 0),
+            Err(e) => println!("ECB rates failed: {e}"),
+        }
+        for (isin, info) in fetched.symbols.clone() {
+            if !l.symbols.get(&isin).is_some_and(|s| s.manual) {
+                l.symbols.insert(isin, info);
+            }
+        }
+        let (prices, price_failures) = market::price(&fetched, |cur, date| fx::reference_rate(&l.fx_reference, cur, date));
+        for (isin, years) in prices {
+            l.market_prices.entry(isin).or_default().extend(years);
+        }
+        for f in fetched.failures.iter().chain(&price_failures) {
+            println!("update failed: {} [{}]: {}", f.name, f.isin, f.reason);
+        }
+    }
     println!("{} transactions, positivliste: {}", l.transactions.len(), l.positivliste.as_ref().map(|p| p.entries.len()).unwrap_or(0));
     for a in accounts::accounts(&l) {
         let r = analysis::build_report(&l, &a);

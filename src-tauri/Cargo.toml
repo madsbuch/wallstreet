@@ -27,6 +27,12 @@ csv = "1.4"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 # Already in the tree via Tauri; used for backoff sleeps on its runtime.
 tokio = { version = "1", features = ["time"] }
+base64 = "0.22"
+# Persistence: SQLite through Diesel, with embedded migrations.
+diesel = { version = "2.4", default-features = false, features = ["sqlite", "32-column-tables"] }
+diesel_migrations = { version = "2.4", features = ["sqlite"] }
+# SQLite compiled into the app, so desktop and Android use the same version.
+libsqlite3-sys = { version = "0.40", features = ["bundled"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

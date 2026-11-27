@@ -25,7 +25,7 @@ before editing the spec).
   (realisation), `LAG-` (lager), `RET-` (return), `PRC-` (market prices),
   `UI-` (screens), `OVR-` (overview), `HLD-` (holdings), `LDG-` (ledger view),
   `DAT-` (data), `BRD-` (identity), `ENG-` (engineering), `DEV-` (development
-  builds). Stories use `US-`. Requirements keep their id when moved.
+  builds), `STM-` (statements read by a language model via OpenRouter or Anthropic). Stories use `US-`. Requirements keep their id when moved.
 - The spec never names code; code names the spec. Code or a test that exists
   to meet a requirement carries `// Spec: REA-1` (ids only) on its own line, in
   the language's comment syntax (`-- Spec:` in Lean, `# Spec:` in YAML,
@@ -50,6 +50,16 @@ before editing the spec).
   portfolios through both and fails on any difference.
 - Money is øre and quantities are millionths of a unit, as integers; division
   is Euclidean (`div_euclid` in Rust). No floating point in the model.
+
+## Persistence
+
+- Everything (ledger, settings, API keys) is in one SQLite database through Diesel
+  (`src-tauri/src/db.rs`, `schema.rs`, `migrations/`). No JSON files, no env vars.
+- A schema change is a new migration in `src-tauri/migrations/` plus the matching
+  `schema.rs` change; never edit a migration that has shipped. The round-trip test
+  in `db.rs` must keep passing.
+- Commands change data through `AppState::update(&[Table::…], …)`, naming every
+  table they touch; settings through `update_settings`.
 
 ## Checks
 
