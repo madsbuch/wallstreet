@@ -27,7 +27,16 @@
     },
     {
       "id": "PRC-6",
-      "text": "Only ISINs and ticker symbols are sent to Yahoo, never quantities, amounts or account data."
+      "text": "Only ISINs and ticker symbols are sent to Yahoo and OpenFIGI, never quantities, amounts or account data.",
+      "history": [
+        {
+          "version": 1,
+          "text": "Only ISINs and ticker symbols are sent to Yahoo, never quantities, amounts or account data.",
+          "reason": "Yahoo's ISIN search misses some listings, so ISINs are also looked up at OpenFIGI.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
     },
     {
       "id": "PRC-7",
@@ -64,6 +73,14 @@
     {
       "id": "PRC-12",
       "text": "A request Yahoo answers with 429 is retried up to `prices.retries` times, the pause growing by `prices.retry-pause` each time."
+    },
+    {
+      "id": "PRC-13",
+      "text": "When Yahoo's ISIN search finds no listing, the symbol is built from OpenFIGI's tickers for the ISIN, trying the exchanges in the order `PRC-2` gives, and is kept only if Yahoo has prices for it.",
+      "related": [
+        "#PRC-2",
+        "#PRC-6"
+      ]
     }
   ],
   "values": [

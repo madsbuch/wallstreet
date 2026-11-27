@@ -30,7 +30,16 @@
     },
     {
       "id": "MOD-6",
-      "text": "A figure that needs a missing price is unknown, not zero, and its year lists the instruments that need one."
+      "text": "A figure that needs a missing price is unknown for that holding only, and its year lists the holdings that need one.",
+      "history": [
+        {
+          "version": 1,
+          "text": "A figure that needs a missing price is unknown, not zero, and its year lists the instruments that need one.",
+          "reason": "Each holding's amount is known independently of the others; one missing price hid every other holding's figure for the year.",
+          "date": "2026-11-27"
+        }
+      ],
+      "version": 2
     },
     {
       "id": "MOD-7",

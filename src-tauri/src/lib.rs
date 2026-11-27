@@ -7,6 +7,7 @@ pub mod ledger;
 pub mod market;
 pub mod model;
 pub mod nordnet;
+pub mod openfigi;
 pub mod positivliste;
 pub mod rates;
 pub mod yahoo;

@@ -49,7 +49,9 @@ Android.
   none. Transfers between your own frit depots cancel out.
 - **Market prices from Yahoo Finance.** "Update prices" on Holdings looks up each
   ISIN and picks the listing Nordnet trades: Copenhagen for DK, NYSE/Nasdaq for
-  US, Xetra first for UCITS ETFs. You can override the symbol per holding. It then
+  US, Xetra first for UCITS ETFs. When Yahoo's ISIN search finds nothing, or only
+  a listing on a worse exchange, OpenFIGI's tickers for the ISIN are tried on
+  Yahoo in the same order. You can override the symbol per holding. It then
   stores:
   - the last close on or before 31 December for every year held, un-adjusted for
     later splits (Yahoo's history is split-adjusted) and converted to DKK at the
@@ -215,7 +217,8 @@ you to allow it on first launch (right-click → Open).
 
 Everything stays on the device: `ledger.json` in the app data directory (shown on
 the Data screen). The only network traffic is market data: "Update prices" sends
-ISINs and ticker symbols to Yahoo Finance, and fetching exchange rates sends
+ISINs and ticker symbols to Yahoo Finance (and ISINs Yahoo can't find to
+OpenFIGI, Bloomberg's open ISIN-to-ticker mapping), and fetching exchange rates sends
 currency codes and dates to the ECB. Quantities, amounts and account data are
 never sent. The webview itself can't make network calls; its CSP blocks them.
 

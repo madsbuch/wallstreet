@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Report, YearSummary } from "../api";
+import type { Figure, Report, YearSummary } from "../api";
 import { dkk, dkkSigned, percent, signClass } from "../format";
 
 type Tone = "lager" | "kapital" | "realised" | "deferred" | "dividend";
@@ -8,25 +8,51 @@ interface Part {
   key: string;
   label: string;
   hint: string;
-  value: number | null;
+  value: Figure;
   tone: Tone;
 }
 
-const add = (a: number | null, b: number | null) => (a == null || b == null ? null : a + b);
+/** A complete figure. */
+const known = (value: number): Figure => ({ value, missing: [] });
+
+/** Sum of figures: the known amounts add up, and what any of them leaves out is left out of the sum. */
+// Spec: RET-6
+function plus(...figs: Figure[]): Figure {
+  return {
+    value: figs.reduce((s, f) => s + f.value, 0),
+    missing: [...new Set(figs.flatMap((f) => f.missing))],
+  };
+}
+
+/** An amount, marked when it leaves holdings out: `+ ?`, warning colour, and their names. */
+// Spec: OVR-7
+function Amount({ f, names, plain = false }: { f: Figure; names: (isins: string[]) => string; plain?: boolean }) {
+  const incomplete = f.missing.length > 0;
+  const text = plain ? dkk(f.value) : dkkSigned(f.value);
+  return (
+    <span
+      className={`${signClass(f.value)} ${incomplete ? "incomplete" : ""}`}
+      title={incomplete ? `Leaves out ${names(f.missing)}: no price` : undefined}
+    >
+      {text}
+      {incomplete && <span className="unknown-mark"> + ?</span>}
+    </span>
+  );
+}
 
 function SplitBar({ items }: { items: Part[] }) {
-  const total = items.reduce((s, p) => s + Math.abs(p.value ?? 0), 0);
+  const total = items.reduce((s, p) => s + Math.abs(p.value.value), 0);
   if (total === 0) return <div className="splitbar empty" />;
   return (
     <div className="splitbar" role="img" aria-label="Composition of return">
       {items
-        .filter((p) => (p.value ?? 0) !== 0)
+        .filter((p) => p.value.value !== 0)
         .map((p) => (
           <div
             key={p.key}
-            className={`seg tone-${p.tone} ${(p.value ?? 0) < 0 ? "negative" : ""}`}
-            style={{ flexGrow: Math.abs(p.value ?? 0) / total }}
-            title={`${p.label}: ${dkkSigned(p.value)}`}
+            className={`seg tone-${p.tone} ${p.value.value < 0 ? "negative" : ""}`}
+            style={{ flexGrow: Math.abs(p.value.value) / total }}
+            title={`${p.label}: ${dkkSigned(p.value.value)}${p.value.missing.length ? " + ?" : ""}`}
           />
         ))}
     </div>
@@ -46,7 +72,7 @@ function lagerHint(kind: Report["account"]["kind"]) {
   }
 }
 
-// Spec: OVR-1, OVR-2, OVR-3, OVR-5, OVR-6
+// Spec: OVR-1, OVR-2, OVR-3, OVR-5, OVR-6, OVR-7
 export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHoldings: () => void }) {
   const [year, setYear] = useState<number>(report.currentYear);
   useEffect(() => {
@@ -56,16 +82,22 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
   const y = report.years.find((s) => s.year === year);
   if (!y) return <div className="card muted">No activity in this account yet.</div>;
 
+  const nameOf = (isin: string) => report.instruments.find((i) => i.isin === isin)?.name || isin;
+  const names = (isins: string[]) => isins.map(nameOf).join(", ");
+
   const frit = report.account.kind === "frit";
-  const ret = y.growth == null ? null : y.growth + y.dividends;
-  const realisationTotal = y.unrealisedChange != null ? y.realised + y.unrealisedChange : null;
-  const taxedNow = add(y.lager, y.realised + y.dividends);
+  const dividends = known(y.dividends);
+  const ret = plus(y.growth, dividends);
+  const realisationTotal = plus(known(y.realised), y.unrealisedChange);
+  const taxedNow = plus(y.lager, known(y.realised), dividends);
+  // Every holding the year leaves out: no price at its end, or at its start.
+  const gaps = [...new Set([...y.missingPrices, ...ret.missing, ...y.valueEnd.missing])];
 
   const dividendPart: Part = {
     key: "d",
     label: "Dividends",
     hint: y.withholding ? `Gross. ${dkk(y.withholding)} withheld at source` : "Gross, received this year",
-    value: y.dividends,
+    value: dividends,
     tone: "dividend",
   };
   const lagerParts: Part[] = frit
@@ -76,7 +108,7 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
     : [{ key: "l", label: "Lager", hint: lagerHint(report.account.kind), value: y.lager, tone: "lager" }];
   const realisationParts: Part[] = frit
     ? [
-        { key: "r", label: "Realised", hint: "Sold this year, taxed this year", value: y.realised, tone: "realised" },
+        { key: "r", label: "Realised", hint: "Sold this year, taxed this year", value: known(y.realised), tone: "realised" },
         { key: "u", label: "Unrealised change", hint: "Taxed when sold", value: y.unrealisedChange, tone: "deferred" },
       ]
     : [];
@@ -84,11 +116,13 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
 
   // A share is only meaningful when the part pulls in the same direction as the
   // total; with mixed signs (e.g. 167 % / −67 %) it confuses more than it explains.
-  // Spec: OVR-4
-  const share = (v: number | null) => {
-    if (v == null || v === 0 || ret == null || ret === 0) return "";
-    const s = v / ret;
-    return s >= 0 && s <= 1 ? `${percent(s)} of return` : "";
+  // Computed from known amounts, it says so when either side leaves holdings out.
+  // Spec: OVR-4, OVR-7
+  const share = (v: Figure) => {
+    if (v.value === 0 || ret.value === 0) return "";
+    const s = v.value / ret.value;
+    if (s < 0 || s > 1) return "";
+    return `${percent(s)} of return${v.missing.length || ret.missing.length ? " (incomplete)" : ""}`;
   };
 
   return (
@@ -103,23 +137,21 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
             onClick={() => setYear(s.year)}
           >
             {s.year}
-            {s.missingPrices.length > 0 && <span className="dot-warn" aria-label="missing prices" />}
+            {(s.missingPrices.length > 0 || s.growth.missing.length > 0 || s.valueEnd.missing.length > 0) && (
+              <span className="dot-warn" aria-label="incomplete: missing prices" />
+            )}
           </button>
         ))}
       </div>
 
-      {y.missingPrices.length > 0 && (
+      {gaps.length > 0 && (
         <div className="callout warn">
           <div>
             <strong>
-              {y.missingPrices.length} holding{y.missingPrices.length > 1 ? "s" : ""} need
-              {y.missingPrices.length > 1 ? "" : "s"} a price for {y.isCurrent ? "today" : `31 Dec ${y.year}`}:
+              Incomplete: {gaps.length} holding{gaps.length > 1 ? "s" : ""} without a price this year:
             </strong>{" "}
-            {y.missingPrices
-              .map((isin) => report.instruments.find((i) => i.isin === isin)?.name || isin)
-              .join(", ")}
-            . Until they have one, the year's lager, growth and value are unknown. Realised gains and dividends are
-            complete.
+            {names(gaps)}. Every figure marked <span className="incomplete">+ ?</span> adds up all other holdings and
+            leaves these out. Realised gains and dividends are complete.
           </div>
           <button className="btn small" onClick={onGoToHoldings}>
             Enter prices
@@ -131,15 +163,19 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
         <div className="hero-head">
           <div>
             <div className="eyebrow">{y.isCurrent ? `Return so far in ${y.year}` : `Return in ${y.year}`}</div>
-            <div className={`hero-value ${signClass(ret)}`}>{dkkSigned(ret)}</div>
+            <div className="hero-value">
+              <Amount f={ret} names={names} />
+            </div>
             <div className="muted small">
-              Price growth {dkkSigned(y.growth)} + dividends {dkkSigned(y.dividends)}
+              Price growth <Amount f={y.growth} names={names} /> + dividends {dkkSigned(y.dividends)}
             </div>
           </div>
           {frit && (
             <div className="hero-side">
               <div className="eyebrow">Taxed for {y.year}</div>
-              <div className="hero-side-value">{dkkSigned(taxedNow)}</div>
+              <div className="hero-side-value">
+                <Amount f={taxedNow} names={names} />
+              </div>
               <div className="muted small">Lager + realised + dividends</div>
             </div>
           )}
@@ -153,6 +189,7 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
             total={y.lager}
             share={share(y.lager)}
             parts={frit ? lagerParts : []}
+            names={names}
           />
           {frit && (
             <SplitColumn
@@ -162,15 +199,17 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
               total={realisationTotal}
               share={share(realisationTotal)}
               parts={realisationParts}
+              names={names}
             />
           )}
           <SplitColumn
             tone="dividend"
             title="Udbytte"
             subtitle={dividendPart.hint}
-            total={y.dividends}
-            share={share(y.dividends)}
+            total={dividends}
+            share={share(dividends)}
             parts={[]}
+            names={names}
           />
         </div>
       </section>
@@ -204,19 +243,31 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
                     {s.year}
                     {s.isCurrent && <span className="tag">YTD</span>}
                   </td>
-                  <td className={signClass(s.growth)}>{dkkSigned(s.growth == null ? null : s.growth + s.dividends)}</td>
+                  <td>
+                    <Amount f={plus(s.growth, known(s.dividends))} names={names} />
+                  </td>
                   {frit ? (
                     <>
-                      <td className={signClass(s.lagerAktie)}>{dkkSigned(s.lagerAktie)}</td>
-                      <td className={signClass(s.lagerKapital)}>{dkkSigned(s.lagerKapital)}</td>
+                      <td>
+                        <Amount f={s.lagerAktie} names={names} />
+                      </td>
+                      <td>
+                        <Amount f={s.lagerKapital} names={names} />
+                      </td>
                       <td className={signClass(s.realised)}>{dkkSigned(s.realised)}</td>
-                      <td className={signClass(s.unrealisedChange)}>{dkkSigned(s.unrealisedChange)}</td>
+                      <td>
+                        <Amount f={s.unrealisedChange} names={names} />
+                      </td>
                     </>
                   ) : (
-                    <td className={signClass(s.lager)}>{dkkSigned(s.lager)}</td>
+                    <td>
+                      <Amount f={s.lager} names={names} />
+                    </td>
                   )}
                   <td className={signClass(s.dividends)}>{dkkSigned(s.dividends)}</td>
-                  <td>{dkk(s.valueEnd)}</td>
+                  <td>
+                    <Amount f={s.valueEnd} names={names} plain />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -243,7 +294,15 @@ export function Overview({ report, onGoToHoldings }: { report: Report; onGoToHol
   );
 }
 
-function SplitColumn(props: { tone: Tone; title: string; subtitle: string; total: number | null; share: string; parts: Part[] }) {
+function SplitColumn(props: {
+  tone: Tone;
+  title: string;
+  subtitle: string;
+  total: Figure;
+  share: string;
+  parts: Part[];
+  names: (isins: string[]) => string;
+}) {
   return (
     <div className="split-col">
       <div className="split-head">
@@ -253,7 +312,7 @@ function SplitColumn(props: { tone: Tone; title: string; subtitle: string; total
           <div className="muted small">{props.subtitle}</div>
         </div>
         <div className="split-total">
-          <div className={signClass(props.total)}>{dkkSigned(props.total)}</div>
+          <Amount f={props.total} names={props.names} />
           <div className="muted small">{props.share}</div>
         </div>
       </div>
@@ -262,9 +321,16 @@ function SplitColumn(props: { tone: Tone; title: string; subtitle: string; total
           <span className={`swatch small tone-${p.tone}`} />
           <div className="part-label">
             <div>{p.label}</div>
-            <div className="muted small">{p.hint}</div>
+            <div className="muted small">
+              {p.hint}
+              {p.value.missing.length > 0 && (
+                <span className="incomplete"> · leaves out {props.names(p.value.missing)}</span>
+              )}
+            </div>
           </div>
-          <div className={`part-value ${signClass(p.value)}`}>{dkkSigned(p.value)}</div>
+          <div className="part-value">
+            <Amount f={p.value} names={props.names} />
+          </div>
         </div>
       ))}
     </div>

@@ -42,6 +42,13 @@
     {
       "id": "OVR-6",
       "text": "A table lists every year's figures."
+    },
+    {
+      "id": "OVR-7",
+      "text": "An incomplete figure, and every figure computed from it such as the return, a share or the amount taxed, is shown with `+ ?` after it, in `color.warning`, naming the holdings it leaves out.",
+      "related": [
+        "#RET-6"
+      ]
     }
   ]
 }

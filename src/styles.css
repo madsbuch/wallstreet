@@ -19,6 +19,7 @@
   --deferred: #b9861a;
   --pos: #18794e;
   --neg: #c03c22;
+  --warning: #b26b00;
   --warn-bg: #fdf3dc;
   --warn-line: #ecd39a;
   --error-bg: #fbe5df;
@@ -51,6 +52,7 @@
     --deferred: #e8b84a;
     --pos: #3fcf9f;
     --neg: #ff8a70;
+    --warning: #ffb454;
     --warn-bg: #2b2410;
     --warn-line: #5b4a1c;
     --error-bg: #3a1a15;
@@ -272,6 +274,16 @@ code,
   position: relative;
   padding: 6px 14px;
 }
+/* Spec: OVR-7 */
+.incomplete,
+.incomplete.pos,
+.incomplete.neg {
+  color: var(--warning);
+}
+.unknown-mark {
+  font-weight: 700;
+}
+
 .dot-warn {
   position: absolute;
   top: 3px;
@@ -279,7 +291,7 @@ code,
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--gold);
+  background: var(--warning);
 }
 
 /* ---------- Cards ---------- */

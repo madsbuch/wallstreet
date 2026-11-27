@@ -85,31 +85,56 @@ pub struct InstrumentReport {
     pub years: Vec<InstrumentYear>,
 }
 
+/// A sum over holdings: the sum of every known figure, and the holdings whose
+/// figure is unknown (a missing price) and is therefore left out. Money is
+/// independent: what is known counts even when another holding's amount isn't.
+#[derive(Debug, Default, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Figure {
+    pub value: i64,
+    /// ISINs whose figure is left out of `value`. Empty means complete.
+    pub missing: Vec<String>,
+}
+
+impl Figure {
+    // Spec: MOD-6, RET-6
+    fn add(&mut self, v: Option<i64>, isin: &str) {
+        match v {
+            Some(x) => self.value += x,
+            None if !self.missing.iter().any(|m| m == isin) => self.missing.push(isin.to_string()),
+            None => {}
+        }
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.missing.is_empty()
+    }
+}
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YearSummary {
     pub year: i32,
     pub is_current: bool,
-    /// Total change in value (price growth), excluding dividends. `None` while any
-    /// needed price is missing.
-    pub growth: Option<i64>,
+    /// Total change in value (price growth), excluding dividends.
+    pub growth: Figure,
     /// Realisation gains realised by sales this year.
     pub realised: i64,
     /// All lager gains (aktie + kapital in a frit depot; everything in ASK/pension).
-    pub lager: Option<i64>,
+    pub lager: Figure,
     /// Lager gains on positivliste instruments (aktieindkomst).
-    pub lager_aktie: Option<i64>,
+    pub lager_aktie: Figure,
     /// Lager gains on other investment companies (kapitalindkomst).
-    pub lager_kapital: Option<i64>,
+    pub lager_kapital: Figure,
     /// Change in unrealised realisation gains (deferred until sold).
-    pub unrealised_change: Option<i64>,
+    pub unrealised_change: Figure,
     /// Unrealised realisation gains at year end.
-    pub unrealised_end: Option<i64>,
+    pub unrealised_end: Figure,
     /// Gross dividends received.
     pub dividends: i64,
     /// Dividend tax withheld at source (positive = withheld).
     pub withholding: i64,
-    pub value_end: Option<i64>,
+    pub value_end: Figure,
     /// ISINs that need a year-end price for this year.
     pub missing_prices: Vec<String>,
 }
@@ -142,14 +167,6 @@ pub struct Report {
 
 fn to_i64(v: i128) -> i64 {
     v.clamp(i64::MIN as i128, i64::MAX as i128) as i64
-}
-
-// Spec: MOD-6, RET-6
-fn add_opt(acc: &mut Option<i64>, v: Option<i64>) {
-    *acc = match (*acc, v) {
-        (Some(a), Some(b)) => Some(a + b),
-        _ => None,
-    };
 }
 
 // Spec: MOD-2, MOD-3
@@ -240,13 +257,6 @@ pub fn build_report(ledger: &Ledger, account: &Account) -> Report {
             (y, YearSummary {
                 year: y,
                 is_current: y == this_year,
-                growth: Some(0),
-                lager: Some(0),
-                lager_aktie: Some(0),
-                lager_kapital: Some(0),
-                unrealised_change: Some(0),
-                unrealised_end: Some(0),
-                value_end: Some(0),
                 dividends: built.unattributed_dividends.get(&y).copied().unwrap_or(0),
                 withholding: built.unattributed_withholding.get(&y).copied().unwrap_or(0),
                 ..Default::default()
@@ -285,17 +295,17 @@ pub fn build_report(ledger: &Ledger, account: &Account) -> Report {
             s.realised += to_i64(r.realised);
             s.dividends += to_i64(r.dividends);
             s.withholding += withholding;
-            add_opt(&mut s.growth, growth.map(to_i64));
+            s.growth.add(growth.map(to_i64), isin);
             let lager = r.lager.map(to_i64);
-            add_opt(&mut s.lager, lager);
+            s.lager.add(lager, isin);
             match classification {
-                Classification::LagerAktie => add_opt(&mut s.lager_aktie, lager),
-                Classification::LagerKapital => add_opt(&mut s.lager_kapital, lager),
+                Classification::LagerAktie => s.lager_aktie.add(lager, isin),
+                Classification::LagerKapital => s.lager_kapital.add(lager, isin),
                 Classification::Realisation | Classification::Lager => {}
             }
-            add_opt(&mut s.unrealised_change, unrealised_change.map(to_i64));
-            add_opt(&mut s.unrealised_end, r.unrealised_end.map(to_i64));
-            add_opt(&mut s.value_end, r.value_end.map(to_i64));
+            s.unrealised_change.add(unrealised_change.map(to_i64), isin);
+            s.unrealised_end.add(r.unrealised_end.map(to_i64), isin);
+            s.value_end.add(r.value_end.map(to_i64), isin);
             if price_needed && r.value_end.is_none() {
                 s.missing_prices.push(isin.clone());
             }
@@ -434,17 +444,37 @@ mod tests {
 
         let r = frit(&l);
         let y2023 = r.years.iter().find(|y| y.year == 2023).unwrap();
-        assert_eq!(y2023.lager_aktie, Some(10_000));
+        assert_eq!(y2023.lager_aktie.value, 10_000);
         assert_eq!(y2023.realised, 0);
-        assert_eq!(y2023.unrealised_change, Some(20_000));
-        assert_eq!(y2023.growth, Some(30_000));
+        assert_eq!(y2023.unrealised_change.value, 20_000);
+        assert_eq!(y2023.growth.value, 30_000);
 
         let y2024 = r.years.iter().find(|y| y.year == 2024).unwrap();
-        assert_eq!(y2024.lager_aktie, Some(15_000));
+        assert_eq!(y2024.lager_aktie.value, 15_000);
         assert_eq!(y2024.realised, 20_000);
-        assert_eq!(y2024.unrealised_change, Some(-5_000));
-        assert_eq!(y2024.growth, Some(30_000));
+        assert_eq!(y2024.unrealised_change.value, -5_000);
+        assert_eq!(y2024.growth.value, 30_000);
         assert_eq!(y2024.dividends, 1_500);
+    }
+
+    // Spec: MOD-6, RET-6
+    #[test]
+    fn a_missing_price_leaves_out_only_that_holding() {
+        let mut l = Ledger::default();
+        l.merge(vec![
+            tx("1", "D", "2023-02-01", TxKind::Buy, "PRICED", 10, -100_000),
+            tx("2", "D", "2023-02-01", TxKind::Buy, "UNPRICED", 10, -100_000),
+        ]);
+        l.overrides.insert("PRICED".into(), Classification::LagerAktie);
+        l.overrides.insert("UNPRICED".into(), Classification::LagerAktie);
+        l.prices.insert("PRICED".into(), BTreeMap::from([(2023, 11_000)]));
+        let r = frit(&l);
+        let y = r.years.iter().find(|y| y.year == 2023).unwrap();
+        // The priced holding's lager gain counts; the other is named, not guessed.
+        assert_eq!(y.lager_aktie, Figure { value: 10_000, missing: vec!["UNPRICED".into()] });
+        assert_eq!(y.value_end, Figure { value: 110_000, missing: vec!["UNPRICED".into()] });
+        assert!(!y.growth.is_complete());
+        assert_eq!(y.missing_prices, vec!["UNPRICED".to_string()]);
     }
 
     // Spec: ACC-2, ACC-3, ACC-4
@@ -469,7 +499,7 @@ mod tests {
         let ask = build_report(&l, &find(&l, "ASK").unwrap());
         let y = ask.years.iter().find(|y| y.year == 2023).unwrap();
         assert_eq!(y.realised, 0);
-        assert_eq!(y.lager, Some(1_100_000 - 1_000_000));
+        assert_eq!(y.lager.value, 1_100_000 - 1_000_000);
         assert_eq!(ask.instruments[0].classification, Classification::Lager);
     }
 

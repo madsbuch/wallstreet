@@ -63,6 +63,13 @@
       "value": "#2F6FB0",
       "dark": "#6FA8E8",
       "description": "Dividends."
+    },
+    {
+      "id": "color.warning",
+      "type": "color",
+      "value": "#B26B00",
+      "dark": "#FFB454",
+      "description": "Incomplete figures and missing data."
     }
   ],
   "figures": [

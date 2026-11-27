@@ -142,19 +142,26 @@ export interface InstrumentReport {
   years: InstrumentYear[];
 }
 
+/** A sum over holdings: every known figure added up, and the holdings left out
+ * because their figure is unknown (a missing price). Empty `missing` = complete. */
+export interface Figure {
+  value: number;
+  missing: string[];
+}
+
 export interface YearSummary {
   year: number;
   isCurrent: boolean;
-  growth: number | null;
+  growth: Figure;
   realised: number;
-  lager: number | null;
-  lagerAktie: number | null;
-  lagerKapital: number | null;
-  unrealisedChange: number | null;
-  unrealisedEnd: number | null;
+  lager: Figure;
+  lagerAktie: Figure;
+  lagerKapital: Figure;
+  unrealisedChange: Figure;
+  unrealisedEnd: Figure;
   dividends: number;
   withholding: number;
-  valueEnd: number | null;
+  valueEnd: Figure;
   missingPrices: string[];
 }
 

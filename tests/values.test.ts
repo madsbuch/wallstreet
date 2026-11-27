@@ -57,6 +57,7 @@ describe("constants follow the spec's named values", () => {
       ["color.mint", "mint"],
       ["color.kapital", "kapital"],
       ["color.dividend", "dividend"],
+      ["color.warning", "warning"],
     ];
     for (const [id, token] of pairs) {
       const v = value(id);

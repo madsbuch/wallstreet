@@ -1,6 +1,8 @@
 //! Live check of the Yahoo Finance and ECB integration, outside the app:
 //!
 //!     cargo run --example yahoo_probe -- IE00B4L5Y983 DK0062498333 US67066G1040
+//!     cargo run --example yahoo_probe -- LU1781541179=LCUW.DE   # a symbol set by hand
+//!     cargo run --example yahoo_probe -- "?Amundi MSCI World"   # what Yahoo's search lists
 //!
 //! For each ISIN: the symbol picked, and the DKK price per unit at each year end
 //! since 2021 plus today, converted at the ECB reference rate of that day. Sends
@@ -8,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use wallstreet_lib::ledger::{current_year, Ledger};
+use wallstreet_lib::ledger::{current_year, Ledger, SymbolInfo};
 use wallstreet_lib::market::{self, Need};
 use wallstreet_lib::yahoo::{civil_date, Client};
 use wallstreet_lib::{fx, rates};
@@ -19,10 +21,33 @@ fn main() {
         eprintln!("usage: yahoo_probe <ISIN>...");
         std::process::exit(2);
     }
-    let needs: Vec<Need> = isins.iter().map(|i| Need { isin: i.clone(), name: i.clone(), first_year: 2021 }).collect();
+    if let Some(q) = isins.first().and_then(|a| a.strip_prefix('?')) {
+        let quotes = tauri::async_runtime::block_on(Client::new().expect("http client").search(q)).expect("search");
+        for q in quotes {
+            println!("{:<14} {:<5} {:<10} {}", q.symbol, q.exchange, q.quote_type, q.name());
+        }
+        return;
+    }
+    let mut known = BTreeMap::new();
+    let needs: Vec<Need> = isins
+        .iter()
+        .map(|arg| {
+            let (isin, symbol) = arg.split_once('=').unwrap_or((arg, ""));
+            if !symbol.is_empty() {
+                known.insert(isin.to_string(), SymbolInfo {
+                    symbol: symbol.into(),
+                    exchange: String::new(),
+                    currency: String::new(),
+                    name: String::new(),
+                    manual: true,
+                });
+            }
+            Need { isin: isin.to_string(), name: arg.clone(), first_year: 2021 }
+        })
+        .collect();
     let (fetched, ledger) = tauri::async_runtime::block_on(async {
         let client = Client::new().expect("http client");
-        let fetched = market::fetch(&client, &needs, &BTreeMap::new(), current_year(), market::now()).await;
+        let fetched = market::fetch(&client, &needs, &known, current_year(), market::now()).await;
         let mut ledger = Ledger::default();
         let wanted: BTreeSet<(String, i32)> = fetched.currency_years();
         match rates::fetch(&wanted, &civil_date(market::now(), 0)).await {

@@ -18,7 +18,28 @@ use serde::Serialize;
 
 use crate::ledger::{DepotKind, Ledger, MarketPrice, SymbolInfo};
 use crate::nordnet::{is_holding_movement, TxKind};
+use crate::openfigi;
 use crate::yahoo::{Chart, Client, Quote};
+
+/// How many OpenFIGI candidates are tried on Yahoo before giving up.
+const MAX_CANDIDATES: usize = 5;
+
+/// When Yahoo's ISIN search finds nothing: OpenFIGI's tickers for the ISIN, tried
+/// on Yahoo in exchange order. The first one with prices wins, and its chart is
+/// returned so it isn't fetched twice.
+// Spec: PRC-13
+async fn via_openfigi(client: &Client, isin: &str, from: i64, to: i64) -> Option<(SymbolInfo, Chart)> {
+    let listings = openfigi::Client::new().ok()?.listings(isin).await.ok()?;
+    for symbol in openfigi::candidates(&listings, preferred_exchanges(isin)).into_iter().take(MAX_CANDIDATES) {
+        if let Ok(chart) = client.chart(&symbol, from, to).await {
+            if !chart.bars.is_empty() || chart.last_price.is_some() {
+                let info = SymbolInfo { symbol, exchange: chart.exchange.clone(), currency: String::new(), name: String::new(), manual: false };
+                return Some((info, chart));
+            }
+        }
+    }
+    None
+}
 
 /// Preferred Yahoo exchange codes for an ISIN, most preferred first.
 // Spec: PRC-2
@@ -190,6 +211,8 @@ pub async fn fetch(client: &Client, needs: &[Need], known: &BTreeMap<String, Sym
     let mut out = Fetched::default();
     for n in needs {
         let fail = |reason: String| Failure { isin: n.isin.clone(), name: n.name.clone(), reason };
+        let (from, to) = (jan1(n.first_year) - 15 * 86_400, now + 86_400);
+        let mut prefetched: Option<Chart> = None;
         // Symbols the user chose are kept; found ones are looked up again, so a
         // better listing is picked up when Yahoo's search improves.
         let info = match known.get(&n.isin).filter(|s| s.manual) {
@@ -203,18 +226,39 @@ pub async fn fetch(client: &Client, needs: &[Need], known: &BTreeMap<String, Sym
                                 q = improve_by_name(&n.isin, &q, &by_name).clone();
                             }
                         }
-                        SymbolInfo {
+                        let found = SymbolInfo {
                             symbol: q.symbol.clone(),
                             exchange: if q.exch_disp.is_empty() { q.exchange.clone() } else { q.exch_disp.clone() },
                             currency: String::new(),
                             name: q.name(),
                             manual: false,
+                        };
+                        // Still not on the first-choice exchange: OpenFIGI may know a
+                        // better-ranked listing that Yahoo's search left out.
+                        let found_rank = rank(&n.isin, &q.exchange).unwrap_or(usize::MAX);
+                        match (found_rank > 0).then_some(()) {
+                            Some(()) => match via_openfigi(client, &n.isin, from, to).await {
+                                Some((better, chart)) if rank(&n.isin, &chart.exchange).unwrap_or(usize::MAX) < found_rank => {
+                                    prefetched = Some(chart);
+                                    SymbolInfo { name: found.name, ..better }
+                                }
+                                _ => found,
+                            },
+                            None => found,
                         }
                     }
-                    None => {
-                        out.failures.push(fail("Not found on Yahoo Finance by ISIN. Set the symbol by hand.".into()));
-                        continue;
-                    }
+                    None => match via_openfigi(client, &n.isin, from, to).await {
+                        Some((info, chart)) => {
+                            prefetched = Some(chart);
+                            info
+                        }
+                        None => {
+                            out.failures.push(fail(
+                                "Not found on Yahoo Finance, by ISIN or through OpenFIGI. Set the symbol by hand.".into(),
+                            ));
+                            continue;
+                        }
+                    },
                 },
                 Err(e) => {
                     out.failures.push(fail(e));
@@ -222,7 +266,11 @@ pub async fn fetch(client: &Client, needs: &[Need], known: &BTreeMap<String, Sym
                 }
             },
         };
-        let chart = match client.chart(&info.symbol, jan1(n.first_year) - 15 * 86_400, now + 86_400).await {
+        let fetched_chart = match prefetched {
+            Some(c) => Ok(c),
+            None => client.chart(&info.symbol, from, to).await,
+        };
+        let chart = match fetched_chart {
             Ok(c) => c,
             Err(e) => {
                 out.symbols.insert(n.isin.clone(), info.clone());
