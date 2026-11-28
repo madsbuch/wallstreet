@@ -129,8 +129,8 @@ export const api = {
     return parseChatId(await invoke("analyst_send", { chatId, text, context, onEvent: channel }));
   },
   stop: async (chatId: string) => parseNothing(await invoke("analyst_stop", { chatId })),
-  undo: async (changeId: number) => parseUndoResult(await invoke("analyst_undo", { changeId })),
-  confirm: async (changeId: number, accept: boolean) =>
+  undo: async (changeId: string) => parseUndoResult(await invoke("analyst_undo", { changeId })),
+  confirm: async (changeId: string, accept: boolean) =>
     parseNothing(await invoke("analyst_confirm", { changeId, accept })),
 };
 

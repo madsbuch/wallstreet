@@ -35,7 +35,7 @@ diesel::table! {
 
 diesel::table! {
     imports (id) {
-        id -> Integer,
+        id -> Text,
         file_name -> Text,
         imported_at -> BigInt,
         rows -> Integer,
@@ -148,7 +148,7 @@ diesel::table! {
 
 diesel::table! {
     chat_messages (id) {
-        id -> Integer,
+        id -> Text,
         chat_id -> Text,
         body -> Text,
         model -> Nullable<Text>,
@@ -158,7 +158,7 @@ diesel::table! {
 
 diesel::table! {
     chat_items (id) {
-        id -> Integer,
+        id -> Text,
         chat_id -> Text,
         body -> Text,
         created_at -> BigInt,
@@ -167,9 +167,9 @@ diesel::table! {
 
 diesel::table! {
     analyst_changes (id) {
-        id -> Integer,
+        id -> Text,
         chat_id -> Text,
-        item_id -> Nullable<BigInt>,
+        item_id -> Nullable<Text>,
         action -> Text,
         before -> Text,
         after -> Nullable<Text>,

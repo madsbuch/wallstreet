@@ -9,7 +9,8 @@
       "id": "DEV-1",
       "text": "A development build never reads or writes the production ledger: it runs under its own app identifier (the production one plus `dev.identifier-suffix`) and keeps its ledger in a `dev` folder of its data directory.",
       "related": [
-        "#APP-3"
+        "#APP-3",
+        "#tandem.SYN-19"
       ]
     },
     {

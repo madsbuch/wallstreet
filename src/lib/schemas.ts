@@ -150,14 +150,14 @@ const ChatItemSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("change"),
-    id: z.number(),
+    id: z.string(),
     summary: z.string(),
     path: z.string().nullable(),
     state: z.enum(["done", "undone"]),
   }),
   z.object({
     kind: z.literal("proposal"),
-    id: z.number(),
+    id: z.string(),
     summary: z.string(),
     lost: z.string(),
     state: z.enum(["proposed", "confirmed", "declined"]),

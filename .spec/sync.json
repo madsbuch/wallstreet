@@ -1,0 +1,50 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Sync",
+  "summary": "What Wallstreet's devices share, and what the app is like so that they can.",
+  "order": 4.7,
+  "description": "Wallstreet syncs between the investor's own devices with Tandem. Here is what the collection is in Wallstreet, and the groundwork Tandem needs, as chosen for this app.",
+  "requirements": [
+    {
+      "id": "SNC-1",
+      "text": "The collection is the whole database: the ledger, the settings with the API keys, the analyst's chats, and the market prices and exchange rates fetched for the ledger. Only sync's own bookkeeping is local to a device.",
+      "related": [
+        "#tandem.SYN-10",
+        "#tandem.SYN-15",
+        "#APP-3",
+        "analyst#ANL-5"
+      ]
+    },
+    {
+      "id": "SNC-2",
+      "text": "Market prices and exchange rates fetched for the ledger are data of the ledger, not caches: they sync like the rest of it.",
+      "related": [
+        "#SNC-1",
+        "#tandem.SYN-15"
+      ]
+    },
+    {
+      "id": "SNC-3",
+      "text": "A row the app gives a made-up key (an import, an analyst's message, chat item or change) has a UUIDv7 id. Every other table is keyed by what its row describes (a transaction by its depot and Nordnet id, an instrument by its ISIN), so the same key on two devices is the same row.",
+      "related": [
+        "#tandem.SYN-11"
+      ]
+    },
+    {
+      "id": "SNC-4",
+      "text": "The SQLite compiled into the app is built with extension loading enabled, the same on macOS and on Android.",
+      "related": [
+        "engineering#ENG-11"
+      ]
+    },
+    {
+      "id": "SNC-5",
+      "text": "The app runs its migrations one at a time, and sync re-creates its triggers after each one.",
+      "related": [
+        "engineering#ENG-11",
+        "#tandem.TRG-2",
+        "#tandem.TRG-3"
+      ]
+    }
+  ]
+}

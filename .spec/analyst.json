@@ -54,7 +54,8 @@
       "text": "The settings and the database's own bookkeeping are hidden from the analyst.",
       "related": [
         "#counsel.DAT-6",
-        "#STM-3"
+        "#STM-3",
+        "sync#SNC-1"
       ]
     },
     {

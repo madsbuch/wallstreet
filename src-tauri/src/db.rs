@@ -30,6 +30,13 @@ pub const FILE_NAME: &str = "wallstreet.sqlite";
 
 type DbResult<T> = Result<T, String>;
 
+/// A new id for a row the app makes up a key for: a UUIDv7, which no other device
+/// makes, in time order.
+// Spec: SNC-3
+pub fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
 fn err(e: impl std::fmt::Display) -> String {
     format!("Database: {e}")
 }
@@ -41,7 +48,7 @@ pub fn open(path: &Path) -> DbResult<SqliteConnection> {
     let mut conn = SqliteConnection::establish(url).map_err(err)?;
     conn.batch_execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;")
         .map_err(err)?;
-    conn.run_pending_migrations(MIGRATIONS).map_err(err)?;
+    migrate(&mut conn)?;
     #[cfg(unix)]
     {
         // Keys live in here: readable by the user only.
@@ -54,8 +61,21 @@ pub fn open(path: &Path) -> DbResult<SqliteConnection> {
 /// An in-memory database, for tests.
 pub fn open_in_memory() -> DbResult<SqliteConnection> {
     let mut conn = SqliteConnection::establish(":memory:").map_err(err)?;
-    conn.run_pending_migrations(MIGRATIONS).map_err(err)?;
+    migrate(&mut conn)?;
     Ok(conn)
+}
+
+/// Run the pending migrations one at a time, letting sync re-create its triggers
+/// after each, then bring sync's record of the rows up to date.
+// Spec: SNC-5, tandem.TRG-2, tandem.TRG-3
+pub fn migrate(conn: &mut SqliteConnection) -> DbResult<()> {
+    loop {
+        let pending = conn.pending_migrations(MIGRATIONS).map_err(err)?;
+        let Some(next) = pending.first() else { break };
+        conn.run_migration(next.as_ref()).map_err(err)?;
+        crate::sync::store::after_migration(conn)?;
+    }
+    crate::sync::store::after_migrations(conn)
 }
 
 /// The groups of data the app writes. A command names the ones it changed.
@@ -142,6 +162,7 @@ struct TxRow {
 #[derive(Insertable)]
 #[diesel(table_name = schema::imports)]
 struct NewImport {
+    id: String,
     file_name: String,
     imported_at: i64,
     rows: i32,
@@ -153,8 +174,7 @@ struct NewImport {
 #[diesel(table_name = schema::imports)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 struct ImportRow {
-    #[allow(dead_code)]
-    id: i32,
+    id: String,
     file_name: String,
     imported_at: i64,
     rows: i32,
@@ -225,6 +245,7 @@ fn write_table(c: &mut SqliteConnection, l: &Ledger, t: Table) -> QueryResult<()
                 .imports
                 .iter()
                 .map(|i| NewImport {
+                    id: if i.id.is_empty() { new_id() } else { i.id.clone() },
                     file_name: i.file_name.clone(),
                     imported_at: i.imported_at_unix as i64,
                     rows: i.rows as i32,
@@ -409,6 +430,7 @@ pub fn load(conn: &mut SqliteConnection) -> DbResult<Ledger> {
         .map_err(err)?
         .into_iter()
         .map(|r| ImportRecord {
+            id: r.id,
             file_name: r.file_name,
             imported_at_unix: r.imported_at as u64,
             rows: r.rows as usize,
@@ -615,7 +637,7 @@ mod tests {
             text: "æøå".into(),
         };
         l.merge(vec![tx]);
-        l.imports.push(ImportRecord { file_name: "a.csv".into(), imported_at_unix: 10, rows: 1, added: 1, updated: 0 });
+        l.imports.push(ImportRecord { id: "019ac879-8b00-7975-9865-6946b7f1376f".into(), file_name: "a.csv".into(), imported_at_unix: 10, rows: 1, added: 1, updated: 0 });
         l.positivliste = Some(Positivliste {
             source_file: "ABIS.xlsx".into(),
             imported_at_unix: 20,

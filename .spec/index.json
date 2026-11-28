@@ -50,6 +50,26 @@
         "#APP-3",
         "#APP-4",
         "#PRC-6"
+      ],
+      "deprecation": {
+        "reason": "With sync, the investment history is on each of the investor's own devices, not on one.",
+        "replacedBy": [
+          "#US-7"
+        ],
+        "date": "2026-11-28"
+      }
+    },
+    {
+      "id": "US-7",
+      "as": "someone handing an app my whole investment history",
+      "want": "it to stay on my own devices",
+      "soThat": "nobody else learns what I own",
+      "requirements": [
+        "#APP-3",
+        "#APP-4",
+        "#PRC-6",
+        "#tandem.SYN-4",
+        "#tandem.SYN-7"
       ]
     }
   ],
@@ -75,18 +95,21 @@
       ],
       "version": 2,
       "related": [
-        "engineering#ENG-11"
+        "engineering#ENG-11",
+        "sync#SNC-1"
       ]
     },
     {
       "id": "APP-4",
-      "text": "The app makes no network requests other than fetching market prices and exchange rates, sending a statement the user drops to the service chosen for reading statements, checking an API key when it is saved, and what the analyst sends to OpenRouter.",
+      "text": "The app makes no network requests other than fetching market prices and exchange rates, sending a statement the user drops to the service chosen for reading statements, checking an API key when it is saved, what the analyst sends to OpenRouter, and syncing with the user's own devices on the local network.",
       "related": [
         "#FX-10",
         "#PRC-6",
         "statements#STM-2",
         "analyst#ANL-1",
-        "#dial.CHG-3"
+        "#dial.CHG-3",
+        "#tandem.SYN-1",
+        "#tandem.SYN-4"
       ],
       "history": [
         {
@@ -112,9 +135,15 @@
           "text": "The app makes no network requests other than fetching market prices and exchange rates, and sending a statement the user drops to the service chosen for reading statements.",
           "reason": "The analyst (Counsel) talks to OpenRouter, and keys are checked when they are saved (dial.CHG-3).",
           "date": "2026-11-28"
+        },
+        {
+          "version": 5,
+          "text": "The app makes no network requests other than fetching market prices and exchange rates, sending a statement the user drops to the service chosen for reading statements, checking an API key when it is saved, and what the analyst sends to OpenRouter.",
+          "reason": "The investor's devices sync with each other on the local network (Tandem), at the user's request.",
+          "date": "2026-11-28"
         }
       ],
-      "version": 5
+      "version": 6
     },
     {
       "id": "APP-5",
@@ -155,6 +184,14 @@
           "reason": "What Wallstreet is for (APP-1), as the agent is told it."
         }
       ]
+    },
+    {
+      "id": "tandem",
+      "at": "tandem",
+      "from": "madsbuch/spec-repo",
+      "commit": "3aacc3d59fe751185ac3a10dd26335cc1e5ea51e",
+      "tree": "13875a29714f94162edd61ebda04d0edb6e5a108",
+      "order": 4.8
     }
   ]
 }

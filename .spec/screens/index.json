@@ -57,12 +57,22 @@
     },
     {
       "id": "UI-8",
-      "text": "The settings have two sections, in this order: Statements, for the service and model that read statements, and Analyst, for the analyst's OpenRouter key and model.",
+      "text": "The settings have three sections, in this order: Statements, for the service and model that read statements; Analyst, for the analyst's OpenRouter key and model; and Sync, for pairing this device with the investor's others, syncing them and checking the connection.",
       "related": [
         "#dial.SEC-5",
         "statements#STM-9",
-        "#counsel.SET-1"
-      ]
+        "#counsel.SET-1",
+        "#tandem.SYN-23"
+      ],
+      "history": [
+        {
+          "version": 1,
+          "text": "The settings have two sections, in this order: Statements, for the service and model that read statements, and Analyst, for the analyst's OpenRouter key and model.",
+          "reason": "Devices pair and sync in a section of their own (Tandem's Settings → Sync).",
+          "date": "2026-11-28"
+        }
+      ],
+      "version": 2
     },
     {
       "id": "UI-9",

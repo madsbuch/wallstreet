@@ -47,7 +47,10 @@
     },
     {
       "id": "ENG-8",
-      "text": "The macOS app is signed ad hoc."
+      "text": "The macOS app is signed ad hoc.",
+      "related": [
+        "#tandem.SYN-26"
+      ]
     },
     {
       "id": "ENG-9",
@@ -65,7 +68,8 @@
       "text": "Persistence goes through the Diesel ORM to SQLite, compiled into the app; the schema is defined by migrations embedded in the app and run at start, and every change is written in one transaction.",
       "related": [
         "#APP-3",
-        "#keel.ENG-1"
+        "#keel.ENG-1",
+        "sync#SNC-5"
       ]
     },
     {

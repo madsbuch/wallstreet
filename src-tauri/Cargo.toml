@@ -36,6 +36,8 @@ libsqlite3-sys = { version = "0.40", features = ["bundled"] }
 # The analyst's read-only connection (counsel.DAT-1): rusqlite for its authorizer
 # and progress handler, on the same libsqlite3-sys as Diesel.
 rusqlite = { version = "0.42", default-features = false, features = ["hooks"] }
+# Ids that two devices never both make (SNC-3).
+uuid = { version = "1", features = ["v7"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -26,7 +26,8 @@ before editing the spec).
   `UI-` (screens), `OVR-` (overview), `HLD-` (holdings), `LDG-` (ledger view),
   `DAT-` (data), `BRD-` (identity), `ENG-` (engineering), `DEV-` (development
   builds), `STM-` (statements read by a language model via OpenRouter or Anthropic),
-  `ANL-` (the analyst, Wallstreet's use of Counsel). Stories use `US-`. Requirements keep their id when moved.
+  `ANL-` (the analyst, Wallstreet's use of Counsel), `SNC-` (sync, Wallstreet's use of
+  Tandem). Stories use `US-`. Requirements keep their id when moved.
 - The spec never names code; code names the spec. Code or a test that exists
   to meet a requirement carries `// Spec: REA-1` (ids only) on its own line, in
   the language's comment syntax (`-- Spec:` in Lean, `# Spec:` in YAML,
@@ -39,13 +40,13 @@ before editing the spec).
 - `tests/spec.test.ts` (part of `bun test`, and of `bun run test`) checks the
   spec: schema, unique ids, references, named values, histories, imported
   shared parts, and that every `Spec:` citation names a requirement that holds.
-- Three shared parts are imported from madsbuch/spec-repo, each in its own
-  folder (`.spec/keel`, `.spec/dial`, `.spec/counsel`) and recorded under
+- Four shared parts are imported from madsbuch/spec-repo, each in its own
+  folder (`.spec/keel`, `.spec/dial`, `.spec/counsel`, `.spec/tandem`) and recorded under
   `imports` in `.spec/index.json`. The copies are byte-identical: never edit
   them. To update one, check spec-repo out beside this repository at the commit
   wanted and run `bun ../spec-repo/scripts/import.mjs <part>` (it also prints
   the part's groundwork). Cite their ids as `keel.ENG-2`, `dial.SEC-9`,
-  `counsel.ACT-6`. Wallstreet's own values for a part go in the import's
+  `counsel.ACT-6`, `tandem.SYN-5`. Wallstreet's own values for a part go in the import's
   `values` (Counsel's profession is "analyst").
 - Keel, type safety and the JSON boundary:
   - No `as` casts (only `as const`), no `!`, no `any`, no `@ts-*` comments;

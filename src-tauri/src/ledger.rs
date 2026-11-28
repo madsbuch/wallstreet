@@ -100,6 +100,9 @@ pub struct MarketPrice {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportRecord {
+    /// A UUIDv7 (SNC-3); empty only in a ledger read from the old JSON file.
+    #[serde(default)]
+    pub id: String,
     pub file_name: String,
     pub imported_at_unix: u64,
     pub rows: usize,
@@ -159,7 +162,12 @@ impl Ledger {
     /// it into the database (`db::migrate_from_json`) and by tools.
     pub fn load_json(path: &Path) -> Result<Ledger, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-        serde_json::from_slice(&bytes).map_err(|e| format!("Could not read the ledger at {}: {e}", path.display()))
+        let mut l: Ledger =
+            serde_json::from_slice(&bytes).map_err(|e| format!("Could not read the ledger at {}: {e}", path.display()))?;
+        for i in l.imports.iter_mut().filter(|i| i.id.is_empty()) {
+            i.id = crate::db::new_id();
+        }
+        Ok(l)
     }
 
     /// Insert or update transactions by key. A newer export of the same row (for

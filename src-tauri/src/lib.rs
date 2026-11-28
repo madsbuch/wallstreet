@@ -30,6 +30,7 @@ pub mod reader;
 pub mod settings;
 pub mod sqlread;
 pub mod statements;
+pub mod sync;
 pub mod yahoo;
 
 use std::path::PathBuf;
@@ -133,6 +134,7 @@ async fn ingest_transactions(request: Request<'_>, state: State<'_, AppState>) -
     let stats = state.update(&[Table::Transactions, Table::Imports], |l| {
         let stats = l.merge(parsed.transactions);
         l.imports.push(ImportRecord {
+            id: db::new_id(),
             file_name: file_name.clone(),
             imported_at_unix: now_unix(),
             rows,
@@ -486,14 +488,14 @@ fn analyst_stop(chat_id: String, state: State<'_, AppState>) {
 
 // Spec: counsel.ACT-7
 #[tauri::command]
-fn analyst_undo(change_id: i64, state: State<'_, AppState>) -> Result<analyst::UndoResult, String> {
-    analyst::undo(&state, change_id)
+fn analyst_undo(change_id: String, state: State<'_, AppState>) -> Result<analyst::UndoResult, String> {
+    analyst::undo(&state, &change_id)
 }
 
 // Spec: counsel.ACT-6
 #[tauri::command]
-fn analyst_confirm(change_id: i64, accept: bool, state: State<'_, AppState>) -> Result<(), String> {
-    analyst::confirm(&state, change_id, accept)
+fn analyst_confirm(change_id: String, accept: bool, state: State<'_, AppState>) -> Result<(), String> {
+    analyst::confirm(&state, &change_id, accept)
 }
 
 // Spec: LED-5

@@ -1,0 +1,379 @@
+//! Tests of sync's record and merging, on in-memory databases.
+
+use std::collections::BTreeMap;
+
+use diesel::connection::SimpleConnection;
+use diesel::prelude::*;
+use diesel::sql_types::Text;
+use diesel::sqlite::SqliteConnection;
+
+use super::store::{self, Change};
+use crate::db::{self, Table};
+use crate::ledger::Ledger;
+
+fn open() -> SqliteConnection {
+    db::open_in_memory().unwrap()
+}
+
+#[derive(QueryableByName)]
+struct Row {
+    #[diesel(sql_type = Text)]
+    v: String,
+}
+
+/// Every row of every synced table, as JSON, in a fixed order.
+fn contents(c: &mut SqliteConnection) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for t in store::synced_tables(c).unwrap() {
+        let cols: Vec<String> = t.columns.iter().map(|c| format!("'{c}', \"{c}\"")).collect();
+        let pk: Vec<String> = t.pk.iter().map(|c| format!("\"{c}\"")).collect();
+        let rows: Vec<Row> = diesel::sql_query(format!("SELECT json_object({}) AS v FROM \"{}\" ORDER BY {}", cols.join(", "), t.name, pk.join(", ")))
+            .load(c)
+            .unwrap();
+        out.insert(t.name, rows.into_iter().map(|r| r.v).collect());
+    }
+    out
+}
+
+fn all_changes(c: &mut SqliteConnection) -> Vec<Change> {
+    store::export(c, 0, 1_000_000).unwrap().0
+}
+
+fn set_price(c: &mut SqliteConnection, l: &mut Ledger, isin: &str, year: i32, price: Option<i64>) {
+    match price {
+        Some(p) => {
+            l.prices.entry(isin.into()).or_default().insert(year, p);
+        }
+        None => {
+            if let Some(m) = l.prices.get_mut(isin) {
+                m.remove(&year);
+            }
+        }
+    }
+    db::save(c, l, &[Table::ManualPrices]).unwrap();
+}
+
+/// Exchange everything both ways.
+fn sync(a: &mut SqliteConnection, b: &mut SqliteConnection) {
+    let from_a = all_changes(a);
+    let from_b = all_changes(b);
+    store::apply(b, &from_a).unwrap();
+    store::apply(a, &from_b).unwrap();
+}
+
+// Spec: tandem.TRG-1, tandem.TRG-5
+#[test]
+fn every_synced_table_has_triggers_that_name_every_column() {
+    let mut c = open();
+    let tables = store::synced_tables(&mut c).unwrap();
+    let names: Vec<&str> = tables.iter().map(|t| t.name.as_str()).collect();
+    for expected in ["transactions", "imports", "settings", "chats", "chat_items", "analyst_changes", "market_prices", "tandem_members"] {
+        assert!(names.contains(&expected), "{expected} syncs");
+    }
+    for local in store::LOCAL_TABLES {
+        assert!(!names.contains(local), "{local} is local to the device");
+    }
+    #[derive(QueryableByName)]
+    struct Trig {
+        #[diesel(sql_type = Text)]
+        tbl_name: String,
+        #[diesel(sql_type = Text)]
+        sql: String,
+    }
+    let triggers: Vec<Trig> = diesel::sql_query("SELECT tbl_name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'tandem%'")
+        .load(&mut c)
+        .unwrap();
+    for t in &tables {
+        let mine: Vec<&Trig> = triggers.iter().filter(|x| x.tbl_name == t.name).collect();
+        for kind in ["AFTER INSERT", "AFTER UPDATE", "AFTER DELETE"] {
+            let trig = mine.iter().find(|x| x.sql.contains(kind)).unwrap_or_else(|| panic!("{} lacks its {kind} trigger", t.name));
+            for col in &t.columns {
+                assert!(trig.sql.contains(&format!("\"{col}\"")), "{}'s {kind} trigger misses {col}", t.name);
+            }
+        }
+    }
+}
+
+// Spec: tandem.TRG-4
+#[test]
+fn trigger_sql_uses_nothing_newer_than_sqlite_3_39() {
+    let mut c = open();
+    // Functions and syntax SQLite added after 3.39 (Android 14's version).
+    let newer = ["unixepoch(", "subsec", "->>", "->", "IS DISTINCT", "IS NOT DISTINCT", "octet_length(", "concat(", "concat_ws(", "string_agg(", "timediff(", "jsonb", "unhex(", "json_pretty("];
+    for t in store::synced_tables(&mut c).unwrap() {
+        for sql in store::trigger_sql(&t) {
+            for word in newer {
+                assert!(!sql.contains(word), "{}: {word} is newer than SQLite 3.39", t.name);
+            }
+        }
+    }
+}
+
+// Spec: SNC-4
+#[test]
+fn sqlite_is_built_with_extension_loading() {
+    let mut c = open();
+    #[derive(QueryableByName)]
+    struct Opt {
+        #[diesel(sql_type = Text)]
+        compile_options: String,
+    }
+    let opts: Vec<Opt> = diesel::sql_query("PRAGMA compile_options").load(&mut c).unwrap();
+    assert!(opts.iter().any(|o| o.compile_options == "ENABLE_LOAD_EXTENSION"));
+    assert!(!opts.iter().any(|o| o.compile_options == "OMIT_LOAD_EXTENSION"));
+}
+
+// Spec: SNC-5, tandem.TRG-2, tandem.TRG-3
+#[test]
+fn a_migration_that_adds_a_column_gets_triggers_naming_it() {
+    let mut c = open();
+    c.batch_execute("ALTER TABLE depots ADD COLUMN colour TEXT").unwrap();
+    store::after_migration(&mut c).unwrap();
+    c.batch_execute("CREATE TABLE depots_new (depot TEXT PRIMARY KEY NOT NULL, kind TEXT, label TEXT, colour TEXT);
+                     INSERT INTO depots_new SELECT * FROM depots; DROP TABLE depots; ALTER TABLE depots_new RENAME TO depots;")
+        .unwrap();
+    store::after_migration(&mut c).unwrap();
+    c.batch_execute("INSERT INTO depots (depot, colour) VALUES ('D', 'red')").unwrap();
+    let ch = all_changes(&mut c);
+    let d = ch.iter().find(|x| x.tbl == "depots").unwrap();
+    assert!(d.val.contains("\"colour\":\"red\""));
+}
+
+// Spec: tandem.SYN-1, tandem.SYN-2, tandem.SYN-11
+#[test]
+fn two_devices_merge_their_changes_and_the_later_one_wins() {
+    let (mut a, mut b) = (open(), open());
+    let (mut la, mut lb) = (Ledger::default(), Ledger::default());
+    set_price(&mut a, &mut la, "X", 2022, Some(100));
+    set_price(&mut b, &mut lb, "Y", 2022, Some(200));
+    sync(&mut a, &mut b);
+    let (la2, lb2) = (db::load(&mut a).unwrap(), db::load(&mut b).unwrap());
+    assert_eq!(la2.prices, lb2.prices);
+    assert_eq!(la2.prices.len(), 2, "both changes kept: merged, not replaced");
+
+    // Both change X; B's change is later.
+    let (mut la, mut lb) = (la2, lb2);
+    set_price(&mut a, &mut la, "X", 2022, Some(111));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    set_price(&mut b, &mut lb, "X", 2022, Some(222));
+    sync(&mut a, &mut b);
+    assert_eq!(db::load(&mut a).unwrap().prices["X"][&2022], 222);
+    assert_eq!(db::load(&mut b).unwrap().prices["X"][&2022], 222);
+
+    // A deletion syncs too.
+    let mut la = db::load(&mut a).unwrap();
+    set_price(&mut a, &mut la, "Y", 2022, None);
+    sync(&mut a, &mut b);
+    assert!(!db::load(&mut b).unwrap().prices.get("Y").is_some_and(|m| m.contains_key(&2022)));
+    assert_eq!(contents(&mut a), contents(&mut b));
+}
+
+// Spec: tandem.SYN-2
+#[test]
+fn saving_a_table_unchanged_records_no_change() {
+    let mut c = open();
+    let mut l = Ledger::default();
+    set_price(&mut c, &mut l, "X", 2022, Some(1));
+    set_price(&mut c, &mut l, "Y", 2022, Some(2));
+    let before = store::clock(&mut c).unwrap().seq;
+    let snapshot = all_changes(&mut c);
+    // A save rewrites the whole table; only the row that differs is a change.
+    set_price(&mut c, &mut l, "Y", 2022, Some(3));
+    let (changed, ..) = store::export(&mut c, before, 100).unwrap();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert_eq!(changed[0].pk, r#"["Y",2022]"#);
+    let x_now = all_changes(&mut c).into_iter().find(|x| x.pk.contains("\"X\"")).unwrap();
+    let x_then = snapshot.into_iter().find(|x| x.pk.contains("\"X\"")).unwrap();
+    assert_eq!(x_now, x_then, "the untouched row keeps its clock");
+}
+
+/// A small random walk of changes on several devices, merged in different orders.
+// Spec: tandem.SYN-12
+#[test]
+fn every_device_reaches_the_same_rows_whatever_order_changes_arrive_in() {
+    let mut seed: u64 = 0x5eed;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let mut devices: Vec<(SqliteConnection, Ledger)> = (0..3).map(|_| (open(), Ledger::default())).collect();
+    let mut batches: Vec<Vec<Change>> = Vec::new();
+    for round in 0..6 {
+        for (c, l) in devices.iter_mut() {
+            let since = store::clock(c).unwrap().seq;
+            for _ in 0..4 {
+                let isin = ["A", "B", "C"][next(3) as usize];
+                let price = if next(4) == 0 { None } else { Some((next(1000) + 1) as i64) };
+                set_price(c, l, isin, 2020 + next(2) as i32, price);
+            }
+            batches.push(store::export(c, since, 1000).unwrap().0);
+        }
+        // Some devices hear of some changes as they go.
+        if round % 2 == 1 {
+            let i = next(3) as usize;
+            let b = batches[next(batches.len() as u64) as usize].clone();
+            store::apply(&mut devices[i].0, &b).unwrap();
+            devices[i].1 = db::load(&mut devices[i].0).unwrap();
+        }
+    }
+    // Each fresh device gets every batch, in its own order.
+    let mut results = Vec::new();
+    for order in 0..4 {
+        let mut c = open();
+        let mut idx: Vec<usize> = (0..batches.len()).collect();
+        for i in (1..idx.len()).rev() {
+            let j = next(i as u64 + 1) as usize;
+            idx.swap(i, j);
+        }
+        if order == 0 {
+            idx.reverse();
+        }
+        for i in idx {
+            store::apply(&mut c, &batches[i]).unwrap();
+        }
+        results.push(contents(&mut c)["manual_prices"].clone());
+    }
+    for r in &results[1..] {
+        assert_eq!(r, &results[0]);
+    }
+    // And the devices themselves, once everything has gone round.
+    for i in 0..3 {
+        for j in 0..3 {
+            if i != j {
+                let ch = all_changes(&mut devices[j].0);
+                store::apply(&mut devices[i].0, &ch).unwrap();
+            }
+        }
+    }
+    let first = contents(&mut devices[0].0)["manual_prices"].clone();
+    assert_eq!(first, results[0]);
+    for d in devices.iter_mut().skip(1) {
+        assert_eq!(contents(&mut d.0)["manual_prices"], first);
+    }
+}
+
+// Spec: tandem.SYN-13
+#[test]
+fn rows_colliding_on_a_unique_column_keep_the_lower_id() {
+    let setup = |c: &mut SqliteConnection| {
+        c.batch_execute("CREATE TABLE tags (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL UNIQUE)").unwrap();
+        store::refresh_triggers(c).unwrap();
+    };
+    let (mut a, mut b) = (open(), open());
+    setup(&mut a);
+    setup(&mut b);
+    a.batch_execute("INSERT INTO tags VALUES ('b-id', 'lager')").unwrap();
+    b.batch_execute("INSERT INTO tags VALUES ('a-id', 'lager')").unwrap();
+    sync(&mut a, &mut b);
+    // A deleted its own (higher) row; B dropped the arriving one. The deletions travel.
+    sync(&mut a, &mut b);
+    for c in [&mut a, &mut b] {
+        assert_eq!(contents(c)["tags"], vec![r#"{"id":"a-id","name":"lager"}"#.to_string()]);
+    }
+}
+
+// Spec: SNC-1, tandem.SYN-15
+#[test]
+fn settings_and_keys_sync_but_sync_bookkeeping_does_not() {
+    let mut c = open();
+    let mut s = crate::settings::Settings::default();
+    s.set_key(crate::settings::Provider::OpenRouter, Some("sk-or-1".into()));
+    db::save_settings(&mut c, &s).unwrap();
+    store::set_pulled(&mut c, "peer", "dev", 5).unwrap();
+    let ch = all_changes(&mut c);
+    assert!(ch.iter().any(|x| x.tbl == "settings" && x.val.contains("sk-or-1")));
+    for local in store::LOCAL_TABLES {
+        assert!(!ch.iter().any(|x| x.tbl == *local), "{local} never syncs");
+    }
+}
+
+// Spec: tandem.SYN-22
+#[test]
+fn joining_replaces_the_data_without_sending_its_deletion() {
+    let (mut a, mut b) = (open(), open());
+    let (mut la, mut lb) = (Ledger::default(), Ledger::default());
+    set_price(&mut a, &mut la, "A", 2022, Some(1));
+    set_price(&mut b, &mut lb, "B", 2022, Some(2));
+    let site = store::clock(&mut b).unwrap().site;
+    store::replace_with_collection(&mut b, "collection").unwrap();
+    assert!(db::load(&mut b).unwrap().prices.is_empty());
+    assert!(all_changes(&mut b).is_empty(), "nothing of what was there is sent");
+    assert_ne!(store::clock(&mut b).unwrap().site, site, "a new device id");
+    sync(&mut a, &mut b);
+    assert_eq!(db::load(&mut b).unwrap().prices, db::load(&mut a).unwrap().prices);
+}
+
+// Spec: tandem.SYN-16
+#[test]
+fn a_database_restored_from_an_older_copy_is_detected() {
+    let dir = std::env::temp_dir().join(format!("wallstreet-restore-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(db::FILE_NAME);
+    let mut c = db::open(&path).unwrap();
+    let mut l = Ledger::default();
+    set_price(&mut c, &mut l, "A", 2022, Some(1));
+    store::write_marker(&mut c, &path).unwrap();
+    assert!(!store::restored_by_marker(&mut c, &path).unwrap());
+    let old = store::clock(&mut c).unwrap();
+    // Later changes, a newer marker; then the older database comes back.
+    let copy = dir.join("copy.sqlite");
+    c.batch_execute(&format!("VACUUM INTO '{}'", copy.display())).unwrap();
+    set_price(&mut c, &mut l, "B", 2022, Some(2));
+    store::write_marker(&mut c, &path).unwrap();
+    drop(c);
+    std::fs::copy(&copy, &path).unwrap();
+    let mut c = db::open(&path).unwrap();
+    assert!(store::restored_by_marker(&mut c, &path).unwrap());
+    // Restored with its marker: a device that pulled further says so.
+    assert!(store::restored_by_peer(&mut c, &old.site, old.seq + 3).unwrap());
+    assert!(!store::restored_by_peer(&mut c, &old.site, old.seq).unwrap());
+    store::set_pulled(&mut c, "peer", "dev", 9).unwrap();
+    store::start_over(&mut c).unwrap();
+    assert_ne!(store::clock(&mut c).unwrap().site, old.site);
+    assert_eq!(store::pulled(&mut c, "peer", "dev").unwrap(), 0, "syncs from scratch");
+    drop(c);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// Spec: tandem.SYN-8
+#[test]
+fn a_device_is_of_the_collection_once_added() {
+    let mut c = open();
+    let d = store::ensure_device(&mut c, || ("s".into(), "p".into()), "Mac", 1).unwrap();
+    assert!(store::is_member(&mut c, &d.public_key).unwrap());
+    assert!(!store::is_member(&mut c, "other").unwrap());
+    store::add_member(&mut c, "other", "Phone", 2).unwrap();
+    assert!(store::is_member(&mut c, "other").unwrap());
+    assert_eq!(store::ensure_device(&mut c, || unreachable!(), "Mac", 3).unwrap(), d, "made once");
+}
+
+// Spec: SNC-3
+#[test]
+fn integer_keys_become_uuids_in_order_with_their_references() {
+    use diesel_migrations::MigrationHarness;
+    let mut c = SqliteConnection::establish(":memory:").unwrap();
+    // Up to the analyst's migration, then rows with integer ids.
+    let all = c.pending_migrations(db::MIGRATIONS).unwrap();
+    for m in all.iter().take(2) {
+        c.run_migration(m.as_ref()).unwrap();
+    }
+    c.batch_execute(
+        r#"INSERT INTO imports (file_name, imported_at, rows, added, updated) VALUES ('a', 100, 1, 1, 0), ('b', 100, 1, 1, 0), ('c', 50, 1, 1, 0);
+           INSERT INTO chats VALUES ('x', NULL, 1, 1);
+           INSERT INTO chat_items (chat_id, body, created_at) VALUES ('x', '{"kind":"user","text":"hi"}', 5), ('x', '{"kind":"change","id":1,"summary":"s","path":null,"state":"done"}', 5);
+           INSERT INTO analyst_changes (chat_id, item_id, action, before, after, state, created_at) VALUES ('x', 2, '{}', '1', NULL, 'done', 5);"#,
+    )
+    .unwrap();
+    db::migrate(&mut c).unwrap();
+    let l = db::load(&mut c).unwrap();
+    let names: Vec<&str> = l.imports.iter().map(|i| i.file_name.as_str()).collect();
+    assert_eq!(names, ["c", "a", "b"], "in time order, ties in the old order");
+    assert!(l.imports.iter().all(|i| uuid::Uuid::parse_str(&i.id).is_ok_and(|u| u.get_version_num() == 7)));
+    let chat = crate::chats::load(&mut c, "x").unwrap();
+    let crate::chats::ChatItem::Change { id, .. } = &chat.items[1] else { panic!("{:?}", chat.items) };
+    let rec = crate::chats::change(&mut c, id).unwrap();
+    let item = crate::chats::item(&mut c, rec.item_id.as_deref().unwrap()).unwrap();
+    assert!(matches!(item, Some(crate::chats::ChatItem::Change { .. })), "the change and its item still point at each other");
+}

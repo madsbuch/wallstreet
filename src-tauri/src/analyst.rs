@@ -435,7 +435,7 @@ async fn stream(http: &reqwest::Client, key: &str, body: &Value, stop: &Stop, em
 // Answering
 // ---------------------------------------------------------------------------
 
-fn item(state: &AppState, chat: &str, item: ChatItem, emit: Emit<'_>) -> Result<i64, String> {
+fn item(state: &AppState, chat: &str, item: ChatItem, emit: Emit<'_>) -> Result<String, String> {
     let id = with_db(state, |c| chats::add_item(c, chat, &item, now()))?;
     emit(AnalystEvent::Item { item });
     Ok(id)
@@ -700,8 +700,8 @@ async fn act(state: &AppState, chat: &str, action: Action, emit: Emit<'_>) -> Re
         Effect::None => Ok("Nothing to change: it is so already.".into()),
         Effect::Overwrites { lost } => {
             let id = with_db(state, |c| chats::add_change(c, chat, &action_json, &before, None, "proposed", now()))?;
-            let item_id = item(state, chat, ChatItem::Proposal { id, summary: summary.clone(), lost: lost.clone(), state: ProposalState::Proposed }, emit)?;
-            with_db(state, |c| chats::update_change(c, id, Some(item_id), None, "proposed"))?;
+            let item_id = item(state, chat, ChatItem::Proposal { id: id.clone(), summary: summary.clone(), lost: lost.clone(), state: ProposalState::Proposed }, emit)?;
+            with_db(state, |c| chats::update_change(c, &id, Some(&item_id), None, "proposed"))?;
             Ok(format!("Proposed to the user, as it would replace or remove {lost}: \"{summary}\". It happens only once they confirm; you'll be told."))
         }
         Effect::Adds => {
@@ -721,8 +721,8 @@ async fn act(state: &AppState, chat: &str, action: Action, emit: Emit<'_>) -> Re
                 (b, a, String::new())
             };
             let id = with_db(state, |c| chats::add_change(c, chat, &action_json, &before, Some(&after), "done", now()))?;
-            let item_id = item(state, chat, ChatItem::Change { id, summary: summary.clone(), path, state: ChangeState::Done }, emit)?;
-            with_db(state, |c| chats::update_change(c, id, Some(item_id), Some(&after), "done"))?;
+            let item_id = item(state, chat, ChatItem::Change { id: id.clone(), summary: summary.clone(), path, state: ChangeState::Done }, emit)?;
+            with_db(state, |c| chats::update_change(c, &id, Some(&item_id), Some(&after), "done"))?;
             emit(AnalystEvent::Changed {});
             Ok(format!("Done: {summary}. The user can undo it.{}", if detail.is_empty() { String::new() } else { format!(" Result: {detail}") }))
         }
@@ -731,7 +731,7 @@ async fn act(state: &AppState, chat: &str, action: Action, emit: Emit<'_>) -> Re
 
 /// Undo a change, unless what it changed has changed since.
 // Spec: counsel.ACT-7
-pub(crate) fn undo(state: &AppState, change_id: i64) -> Result<UndoResult, String> {
+pub(crate) fn undo(state: &AppState, change_id: &str) -> Result<UndoResult, String> {
     let rec = with_db(state, |c| chats::change(c, change_id))?;
     if rec.state != "done" {
         return Ok(UndoResult { undone: false, reason: Some("This change isn't one that can be undone now.".into()) });
@@ -751,7 +751,7 @@ pub(crate) fn undo(state: &AppState, change_id: i64) -> Result<UndoResult, Strin
     with_db(state, |c| {
         chats::update_change(c, change_id, None, rec.after.as_ref(), "undone")?;
         let mut summary = String::new();
-        if let Some(item_id) = rec.item_id
+        if let Some(item_id) = rec.item_id.as_deref()
             && let Some(ChatItem::Change { id, summary: s, path, .. }) = chats::item(c, item_id)?
         {
             summary = s.clone();
@@ -764,7 +764,7 @@ pub(crate) fn undo(state: &AppState, change_id: i64) -> Result<UndoResult, Strin
 
 /// Confirm or decline a proposal. The analyst is told either way.
 // Spec: counsel.ACT-6, ANL-4
-pub(crate) fn confirm(state: &AppState, change_id: i64, accept: bool) -> Result<(), String> {
+pub(crate) fn confirm(state: &AppState, change_id: &str, accept: bool) -> Result<(), String> {
     let rec = with_db(state, |c| chats::change(c, change_id))?;
     if rec.state != "proposed" {
         return Err("This proposal has been decided already.".into());
@@ -785,7 +785,7 @@ pub(crate) fn confirm(state: &AppState, change_id: i64, accept: bool) -> Result<
     with_db(state, |c| {
         chats::update_change(c, change_id, None, after.as_ref(), state_text)?;
         let mut summary = String::new();
-        if let Some(item_id) = rec.item_id
+        if let Some(item_id) = rec.item_id.as_deref()
             && let Some(ChatItem::Proposal { id, summary: s, lost, .. }) = chats::item(c, item_id)?
         {
             summary = s.clone();
@@ -1036,11 +1036,11 @@ mod tests {
         state.ledger.lock().unwrap().prices.get("IE00B4L5Y983").and_then(|m| m.get(&year)).copied()
     }
 
-    fn change_id(events: &[AnalystEvent]) -> i64 {
+    fn change_id(events: &[AnalystEvent]) -> String {
         events
             .iter()
             .find_map(|e| match e {
-                AnalystEvent::Item { item: ChatItem::Change { id, .. } | ChatItem::Proposal { id, .. } } => Some(*id),
+                AnalystEvent::Item { item: ChatItem::Change { id, .. } | ChatItem::Proposal { id, .. } } => Some(id.clone()),
                 _ => None,
             })
             .unwrap()
@@ -1076,9 +1076,9 @@ mod tests {
         assert!(events.contains(&AnalystEvent::Changed {}));
         assert_eq!(price(&s, 2023), Some(31_000));
         let id = change_id(&events);
-        assert!(undo(&s, id).unwrap().undone);
+        assert!(undo(&s, &id).unwrap().undone);
         assert_eq!(price(&s, 2023), None);
-        assert!(!undo(&s, id).unwrap().undone, "an undone change can't be undone again");
+        assert!(!undo(&s, &id).unwrap().undone, "an undone change can't be undone again");
         // Stored, so it survives a restart.
         assert_eq!(crate::db::load(&mut s.db.lock().unwrap()).unwrap().prices["IE00B4L5Y983"].get(&2023), None);
         let chat = chats::load(&mut s.db.lock().unwrap(), "c").unwrap();
@@ -1088,7 +1088,7 @@ mod tests {
         let id = change_id(&events);
         // The user changes it again on a screen.
         s.update(&[crate::db::Table::ManualPrices], |l| Action::SetPrice { isin: "IE00B4L5Y983".into(), year: 2024, price: Some(41_000) }.apply(l)).unwrap();
-        let r = undo(&s, id).unwrap();
+        let r = undo(&s, &id).unwrap();
         assert!(!r.undone && r.reason.unwrap().contains("changed since"));
         assert_eq!(price(&s, 2024), Some(41_000), "undo changed nothing");
     }
@@ -1102,15 +1102,15 @@ mod tests {
         assert!(!events.contains(&AnalystEvent::Changed {}));
         assert_eq!(price(&s, 2022), Some(30_864), "nothing happens before the user confirms");
         let id = change_id(&events);
-        confirm(&s, id, false).unwrap();
+        confirm(&s, &id, false).unwrap();
         assert_eq!(price(&s, 2022), Some(30_864));
-        assert!(confirm(&s, id, true).is_err(), "decided already");
+        assert!(confirm(&s, &id, true).is_err(), "decided already");
         let msgs = chats::messages(&mut s.db.lock().unwrap(), "c").unwrap();
         assert!(msgs.last().unwrap()["content"].as_str().unwrap().contains("declined"), "the analyst is told");
 
         let (_, events) = run(&s, Action::SetPrice { isin: "IE00B4L5Y983".into(), year: 2022, price: Some(1) });
         let id = change_id(&events);
-        confirm(&s, id, true).unwrap();
+        confirm(&s, &id, true).unwrap();
         assert_eq!(price(&s, 2022), Some(1));
         let chat = chats::load(&mut s.db.lock().unwrap(), "c").unwrap();
         assert!(matches!(chat.items.last(), Some(ChatItem::Proposal { state: ProposalState::Confirmed, .. })));
@@ -1119,7 +1119,7 @@ mod tests {
         let (_, events) = run(&s, Action::SetPrice { isin: "IE00B4L5Y983".into(), year: 2022, price: Some(2) });
         let id = change_id(&events);
         s.update(&[crate::db::Table::ManualPrices], |l| Action::SetPrice { isin: "IE00B4L5Y983".into(), year: 2022, price: Some(3) }.apply(l)).unwrap();
-        assert!(confirm(&s, id, true).is_err());
+        assert!(confirm(&s, &id, true).is_err());
         assert_eq!(price(&s, 2022), Some(3));
     }
 

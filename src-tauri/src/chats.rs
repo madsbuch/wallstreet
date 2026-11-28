@@ -4,7 +4,6 @@
 //! stopped or closed keeps everything up to that point.
 
 use diesel::prelude::*;
-use diesel::sql_types::BigInt;
 use diesel::sqlite::SqliteConnection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -54,8 +53,8 @@ pub enum ChatItem {
     User { text: String },
     Assistant { text: String, model: String, stopped: bool },
     Query { sql: String, row_count: usize, columns: Vec<String>, rows: Vec<Vec<Value>>, truncated: bool, error: Option<String> },
-    Change { id: i64, summary: String, path: Option<String>, state: ChangeState },
-    Proposal { id: i64, summary: String, lost: String, state: ProposalState },
+    Change { id: String, summary: String, path: Option<String>, state: ChangeState },
+    Proposal { id: String, summary: String, lost: String, state: ProposalState },
     Open { path: String },
     Error { error_kind: ErrorKind, message: String },
 }
@@ -79,25 +78,18 @@ pub struct Chat {
 /// A change the analyst made or proposed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChangeRecord {
-    pub id: i64,
+    pub id: String,
     pub chat_id: String,
-    pub item_id: Option<i64>,
+    pub item_id: Option<String>,
     pub action: Value,
     pub before: Value,
     pub after: Option<Value>,
     pub state: String,
 }
 
-fn last_id(c: &mut SqliteConnection) -> QueryResult<i64> {
-    diesel::select(diesel::dsl::sql::<BigInt>("last_insert_rowid()")).get_result(c)
-}
-
 /// A new, unique chat id.
 pub fn new_id() -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static N: AtomicU64 = AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{nanos:x}-{:x}", N.fetch_add(1, Ordering::Relaxed))
+    crate::db::new_id()
 }
 
 pub fn create(c: &mut SqliteConnection, id: &str, now: i64) -> DbResult<()> {
@@ -186,6 +178,7 @@ pub fn load(c: &mut SqliteConnection, id: &str) -> DbResult<Chat> {
 pub fn add_message(c: &mut SqliteConnection, chat_id: &str, body: &Value, model: Option<&str>, now: i64) -> DbResult<()> {
     diesel::insert_into(chat_messages::table)
         .values((
+            chat_messages::id.eq(crate::db::new_id()),
             chat_messages::chat_id.eq(chat_id),
             chat_messages::body.eq(body.to_string()),
             chat_messages::model.eq(model),
@@ -210,25 +203,27 @@ pub fn messages(c: &mut SqliteConnection, chat_id: &str) -> DbResult<Vec<Value>>
         .collect())
 }
 
-/// Add an item the chat shows; returns its row id.
-pub fn add_item(c: &mut SqliteConnection, chat_id: &str, item: &ChatItem, now: i64) -> DbResult<i64> {
+/// Add an item the chat shows; returns its id.
+// Spec: SNC-3
+pub fn add_item(c: &mut SqliteConnection, chat_id: &str, item: &ChatItem, now: i64) -> DbResult<String> {
     let body = serde_json::to_string(item).map_err(err)?;
+    let id = crate::db::new_id();
     diesel::insert_into(chat_items::table)
-        .values((chat_items::chat_id.eq(chat_id), chat_items::body.eq(body), chat_items::created_at.eq(now)))
+        .values((chat_items::id.eq(&id), chat_items::chat_id.eq(chat_id), chat_items::body.eq(body), chat_items::created_at.eq(now)))
         .execute(c)
         .map_err(err)?;
-    last_id(c).map_err(err)
+    Ok(id)
 }
 
-pub fn set_item(c: &mut SqliteConnection, item_id: i64, item: &ChatItem) -> DbResult<()> {
+pub fn set_item(c: &mut SqliteConnection, item_id: &str, item: &ChatItem) -> DbResult<()> {
     let body = serde_json::to_string(item).map_err(err)?;
-    diesel::update(chat_items::table.filter(chat_items::id.eq(item_id as i32))).set(chat_items::body.eq(body)).execute(c).map_err(err)?;
+    diesel::update(chat_items::table.filter(chat_items::id.eq(item_id))).set(chat_items::body.eq(body)).execute(c).map_err(err)?;
     Ok(())
 }
 
-pub fn item(c: &mut SqliteConnection, item_id: i64) -> DbResult<Option<ChatItem>> {
+pub fn item(c: &mut SqliteConnection, item_id: &str) -> DbResult<Option<ChatItem>> {
     let body = chat_items::table
-        .filter(chat_items::id.eq(item_id as i32))
+        .filter(chat_items::id.eq(item_id))
         .select(chat_items::body)
         .first::<String>(c)
         .optional()
@@ -236,9 +231,11 @@ pub fn item(c: &mut SqliteConnection, item_id: i64) -> DbResult<Option<ChatItem>
     Ok(body.and_then(|b| serde_json::from_str(&b).ok()))
 }
 
-pub fn add_change(c: &mut SqliteConnection, chat_id: &str, action: &Value, before: &Value, after: Option<&Value>, state: &str, now: i64) -> DbResult<i64> {
+pub fn add_change(c: &mut SqliteConnection, chat_id: &str, action: &Value, before: &Value, after: Option<&Value>, state: &str, now: i64) -> DbResult<String> {
+    let id = crate::db::new_id();
     diesel::insert_into(analyst_changes::table)
         .values((
+            analyst_changes::id.eq(&id),
             analyst_changes::chat_id.eq(chat_id),
             analyst_changes::action.eq(action.to_string()),
             analyst_changes::before.eq(before.to_string()),
@@ -248,12 +245,12 @@ pub fn add_change(c: &mut SqliteConnection, chat_id: &str, action: &Value, befor
         ))
         .execute(c)
         .map_err(err)?;
-    last_id(c).map_err(err)
+    Ok(id)
 }
 
-pub fn change(c: &mut SqliteConnection, id: i64) -> DbResult<ChangeRecord> {
+pub fn change(c: &mut SqliteConnection, id: &str) -> DbResult<ChangeRecord> {
     let (id, chat_id, item_id, action, before, after, state) = analyst_changes::table
-        .filter(analyst_changes::id.eq(id as i32))
+        .filter(analyst_changes::id.eq(id))
         .select((
             analyst_changes::id,
             analyst_changes::chat_id,
@@ -263,13 +260,13 @@ pub fn change(c: &mut SqliteConnection, id: i64) -> DbResult<ChangeRecord> {
             analyst_changes::after,
             analyst_changes::state,
         ))
-        .first::<(i32, String, Option<i64>, String, String, Option<String>, String)>(c)
+        .first::<(String, String, Option<String>, String, String, Option<String>, String)>(c)
         .optional()
         .map_err(err)?
         .ok_or("There is no such change.")?;
     let parse = |s: &str| serde_json::from_str::<Value>(s).map_err(err);
     Ok(ChangeRecord {
-        id: id.into(),
+        id,
         chat_id,
         item_id,
         action: parse(&action)?,
@@ -279,8 +276,8 @@ pub fn change(c: &mut SqliteConnection, id: i64) -> DbResult<ChangeRecord> {
     })
 }
 
-pub fn update_change(c: &mut SqliteConnection, id: i64, item_id: Option<i64>, after: Option<&Value>, state: &str) -> DbResult<()> {
-    let row = analyst_changes::table.filter(analyst_changes::id.eq(id as i32));
+pub fn update_change(c: &mut SqliteConnection, id: &str, item_id: Option<&str>, after: Option<&Value>, state: &str) -> DbResult<()> {
+    let row = analyst_changes::table.filter(analyst_changes::id.eq(id));
     diesel::update(row)
         .set((analyst_changes::state.eq(state), analyst_changes::after.eq(after.map(|a| a.to_string()))))
         .execute(c)
@@ -313,15 +310,15 @@ mod tests {
         assert!(messages(&mut c, "b").unwrap().is_empty(), "a chat sees only its own messages");
         let chat = load(&mut c, "a").unwrap();
         assert_eq!(chat.items.len(), 2);
-        assert!(matches!(item(&mut c, i).unwrap(), Some(ChatItem::Assistant { .. })));
+        assert!(matches!(item(&mut c, &i).unwrap(), Some(ChatItem::Assistant { .. })));
         rename(&mut c, "a", "  Lager 2023 ").unwrap();
         assert_eq!(title(&mut c, "a").unwrap().as_deref(), Some("Lager 2023"));
         let ch = add_change(&mut c, "a", &json!({"action": "x"}), &json!(1), Some(&json!(2)), "done", 13).unwrap();
-        update_change(&mut c, ch, Some(i), Some(&json!(2)), "undone").unwrap();
-        assert_eq!(change(&mut c, ch).unwrap().state, "undone");
+        update_change(&mut c, &ch, Some(&i), Some(&json!(2)), "undone").unwrap();
+        assert_eq!(change(&mut c, &ch).unwrap().state, "undone");
         delete(&mut c, "a").unwrap();
         assert!(load(&mut c, "a").is_err());
-        assert!(change(&mut c, ch).is_err());
+        assert!(change(&mut c, &ch).is_err());
         assert!(messages(&mut c, "a").unwrap().is_empty());
     }
 
@@ -333,7 +330,7 @@ mod tests {
         assert_eq!(v["rowCount"], 1);
         let e = serde_json::to_value(ChatItem::Error { error_kind: ErrorKind::RateLimit, message: "m".into() }).unwrap();
         assert_eq!((e["kind"].as_str(), e["errorKind"].as_str()), (Some("error"), Some("rateLimit")));
-        let p = serde_json::to_value(ChatItem::Proposal { id: 1, summary: "s".into(), lost: "l".into(), state: ProposalState::Proposed }).unwrap();
+        let p = serde_json::to_value(ChatItem::Proposal { id: "1".into(), summary: "s".into(), lost: "l".into(), state: ProposalState::Proposed }).unwrap();
         assert_eq!(p["state"], "proposed");
     }
 }
