@@ -26,7 +26,7 @@ csv = "1.4"
 # rustls (not OpenSSL) so the same client builds for macOS and Android.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 # Already in the tree via Tauri; used for backoff sleeps on its runtime.
-tokio = { version = "1", features = ["time", "sync", "macros"] }
+tokio = { version = "1", features = ["time", "sync", "macros", "net", "io-util", "rt"] }
 base64 = "0.22"
 # Persistence: SQLite through Diesel, with embedded migrations.
 diesel = { version = "2.4", default-features = false, features = ["sqlite", "32-column-tables"] }
@@ -38,6 +38,19 @@ libsqlite3-sys = { version = "0.40", features = ["bundled"] }
 rusqlite = { version = "0.42", default-features = false, features = ["hooks"] }
 # Ids that two devices never both make (SNC-3).
 uuid = { version = "1", features = ["v7"] }
+# Sync (Tandem): the Noise channel, mDNS discovery, the interfaces' addresses,
+# sockets that share the broadcast port, tags and the pairing QR code.
+snow = "0.10"
+mdns-sd = "0.17"
+if-addrs = "0.14"
+socket2 = { version = "0.6", features = ["all"] }
+sha2 = "0.10"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rand = "0.9"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The one JNI entry point: Android's background sync (keel.TYP-5, tandem.SYN-17).
+jni = "0.21"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

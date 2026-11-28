@@ -377,3 +377,149 @@ fn integer_keys_become_uuids_in_order_with_their_references() {
     let item = crate::chats::item(&mut c, rec.item_id.as_deref().unwrap()).unwrap();
     assert!(matches!(item, Some(crate::chats::ChatItem::Change { .. })), "the change and its item still point at each other");
 }
+
+// ---------------------------------------------------------------------------
+// Conversations between devices, over an in-memory pipe
+// ---------------------------------------------------------------------------
+
+use std::sync::{Mutex, MutexGuard};
+
+use super::session::{self, CodeRole, Failure, Host};
+use super::wire::{self, Intent, Refusal};
+
+struct TestHost {
+    db: Mutex<SqliteConnection>,
+    name: String,
+    codes: Mutex<BTreeMap<String, CodeRole>>,
+}
+
+impl TestHost {
+    fn new(name: &str) -> TestHost {
+        let mut c = open();
+        store::ensure_device(&mut c, wire::generate_keys, name, 1).unwrap();
+        TestHost { db: Mutex::new(c), name: name.into(), codes: Mutex::new(BTreeMap::new()) }
+    }
+    fn key(&self) -> String {
+        store::device(&mut self.db.lock().unwrap()).unwrap().unwrap().public_key
+    }
+    fn tag(&self) -> String {
+        session::collection_tag(&store::device(&mut self.db.lock().unwrap()).unwrap().unwrap().collection)
+    }
+    fn price(&self, isin: &str, p: i64) {
+        let mut c = self.db.lock().unwrap();
+        let mut l = db::load(&mut c).unwrap();
+        set_price(&mut c, &mut l, isin, 2024, Some(p));
+    }
+    fn prices(&self) -> BTreeMap<String, BTreeMap<i32, i64>> {
+        db::load(&mut self.db.lock().unwrap()).unwrap().prices
+    }
+}
+
+impl Host for TestHost {
+    fn db(&self) -> Result<MutexGuard<'_, SqliteConnection>, String> {
+        self.db.lock().map_err(|e| e.to_string())
+    }
+    fn apply(&self, changes: &[Change]) -> Result<usize, String> {
+        store::apply(&mut *self.db()?, changes)
+    }
+    fn replace(&self, collection: &str) -> Result<(), String> {
+        store::replace_with_collection(&mut *self.db()?, collection)
+    }
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+    fn take_code(&self, token: &str) -> Option<CodeRole> {
+        self.codes.lock().unwrap().remove(token)
+    }
+    fn now(&self) -> i64 {
+        100
+    }
+}
+
+fn block<F: std::future::Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(f)
+}
+
+fn talk(a: &TestHost, b: &TestHost, intent: Intent, expect: Option<&str>, role: Option<CodeRole>) -> (Result<session::Outcome, Failure>, Result<session::Outcome, Failure>) {
+    block(async {
+        let (x, y) = tokio::io::duplex(1 << 20);
+        tokio::join!(session::initiate(a, x, intent, expect, role), session::respond(b, y))
+    })
+}
+
+// Spec: tandem.SYN-9, tandem.SYN-21, tandem.SYN-22, tandem.SYN-1
+#[test]
+fn a_device_joins_by_a_code_either_shows_and_then_they_sync() {
+    let mac = TestHost::new("Mac");
+    mac.price("A", 1);
+    let phone = TestHost::new("Phone");
+    phone.price("PHONE-ONLY", 9);
+    // The Mac shows a code; the phone scans it and joins.
+    mac.codes.lock().unwrap().insert("t1".into(), CodeRole::Invite);
+    let (p, m) = talk(&phone, &mac, Intent::Pair { token: "t1".into() }, Some(&mac.key()), Some(CodeRole::Invite));
+    assert!(p.as_ref().unwrap().joined, "{p:?} {m:?}");
+    assert!(m.is_ok());
+    assert_eq!(phone.prices(), mac.prices(), "the collection replaced what the phone had");
+    assert_eq!(phone.tag(), mac.tag());
+    // The code worked once.
+    let (p, _) = talk(&phone, &mac, Intent::Pair { token: "t1".into() }, Some(&mac.key()), Some(CodeRole::Invite));
+    assert_eq!(p.unwrap_err(), Failure::Refused(Refusal::BadCode));
+
+    // From now on they sync both ways.
+    phone.price("B", 2);
+    mac.price("C", 3);
+    let (p, m) = talk(&phone, &mac, Intent::Sync { collection: phone.tag() }, None, None);
+    assert!(p.is_ok() && m.is_ok(), "{p:?} {m:?}");
+    assert_eq!(phone.prices(), mac.prices());
+    assert_eq!(mac.prices().len(), 3);
+
+    // A third device shows a code to join; the phone scans it.
+    let pad = TestHost::new("Pad");
+    pad.codes.lock().unwrap().insert("t2".into(), CodeRole::Join);
+    let (p, d) = talk(&phone, &pad, Intent::Pair { token: "t2".into() }, Some(&pad.key()), Some(CodeRole::Join));
+    assert!(p.is_ok() && d.as_ref().unwrap().joined, "{p:?} {d:?}");
+    assert_eq!(pad.prices(), phone.prices());
+    // The Mac hears of the pad through the phone, and lets it in.
+    let _ = talk(&phone, &mac, Intent::Sync { collection: phone.tag() }, None, None);
+    let (d, m) = talk(&pad, &mac, Intent::Sync { collection: pad.tag() }, None, None);
+    assert!(d.is_ok() && m.is_ok(), "{d:?} {m:?}");
+}
+
+// Spec: tandem.SYN-8
+#[test]
+fn a_device_not_of_the_collection_is_turned_away() {
+    let mac = TestHost::new("Mac");
+    let stranger = TestHost::new("Stranger");
+    let (s, m) = talk(&stranger, &mac, Intent::Sync { collection: mac.tag() }, None, None);
+    assert_eq!(s.unwrap_err(), Failure::Refused(Refusal::NotMember));
+    assert_eq!(m.unwrap_err(), Failure::NotMember);
+    // A code scanned from someone else is refused for the key it names.
+    let (s, _) = talk(&stranger, &mac, Intent::Pair { token: "x".into() }, Some("not-the-mac"), Some(CodeRole::Invite));
+    assert_eq!(s.unwrap_err(), Failure::WrongDevice);
+}
+
+// Spec: tandem.SYN-16, tandem.SYN-28
+#[test]
+fn a_device_restored_from_an_older_copy_learns_it_from_the_other() {
+    let mac = TestHost::new("Mac");
+    let phone = TestHost::new("Phone");
+    mac.codes.lock().unwrap().insert("t".into(), CodeRole::Invite);
+    talk(&phone, &mac, Intent::Pair { token: "t".into() }, Some(&mac.key()), Some(CodeRole::Invite)).0.unwrap();
+    phone.price("A", 1);
+    // Keep a copy of the phone's database, then change more and sync.
+    let copy = std::env::temp_dir().join(format!("wallstreet-phone-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&copy);
+    phone.db.lock().unwrap().batch_execute(&format!("VACUUM INTO '{}'", copy.display())).unwrap();
+    phone.price("B", 2);
+    talk(&phone, &mac, Intent::Sync { collection: phone.tag() }, None, None).0.unwrap();
+    assert!(store::peer(&mut mac.db.lock().unwrap(), &phone.key()).unwrap().unwrap().last_reached_us.is_some());
+    // The phone comes back from the copy.
+    *phone.db.lock().unwrap() = db::open(&copy).unwrap();
+    let (p, _) = talk(&phone, &mac, Intent::Sync { collection: phone.tag() }, None, None);
+    assert_eq!(p.unwrap_err(), Failure::Restored);
+    let (p, m) = talk(&phone, &mac, Intent::Sync { collection: phone.tag() }, None, None);
+    assert!(p.is_ok() && m.is_ok(), "{p:?} {m:?}");
+    assert_eq!(phone.prices(), mac.prices());
+    assert!(phone.prices().contains_key("B"), "what the copy lacked came back from the Mac");
+    let _ = std::fs::remove_file(&copy);
+}
