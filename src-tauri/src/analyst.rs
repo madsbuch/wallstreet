@@ -1022,6 +1022,7 @@ mod tests {
             db_path: std::env::temp_dir().join("wallstreet-unused.sqlite"),
             settings: Mutex::new(Default::default()),
             analyst: Runtime::default(),
+            sync: Default::default(),
         }
     }
 

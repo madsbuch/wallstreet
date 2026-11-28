@@ -54,6 +54,8 @@ pub(crate) struct AppState {
     pub(crate) settings: Mutex<settings::Settings>,
     /// The analyst's answers being made.
     pub(crate) analyst: analyst::Runtime,
+    /// Sync with the investor's other devices.
+    pub(crate) sync: std::sync::Arc<sync::runtime::Runtime>,
 }
 
 impl AppState {
@@ -67,6 +69,7 @@ impl AppState {
         let mut conn = self.db.lock().map_err(|e| e.to_string())?;
         db::save(&mut conn, &next, tables)?;
         *ledger = next;
+        self.sync.kick();
         Ok(out)
     }
 
@@ -78,6 +81,7 @@ impl AppState {
         let mut conn = self.db.lock().map_err(|e| e.to_string())?;
         db::save_settings(&mut conn, &next)?;
         *current = next;
+        self.sync.kick();
         Ok(())
     }
 }
@@ -508,6 +512,86 @@ fn clear_transactions(state: State<'_, AppState>) -> Result<(), String> {
     })
 }
 
+// ---------------------------------------------------------------------------
+// Sync (Settings → Sync)
+// ---------------------------------------------------------------------------
+
+/// A sync or a use of a pairing code: what it did, or why a device couldn't be
+/// reached and what to do about it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncResult {
+    key: String,
+    problem: Option<sync::diagnose::Explained>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UseCodeResult {
+    used: Option<sync::runtime::UsedCode>,
+    problem: Option<sync::diagnose::Explained>,
+}
+
+// Spec: tandem.SYN-1, tandem.SYN-28
+#[tauri::command]
+fn sync_status(state: State<'_, AppState>) -> Result<sync::runtime::Status, String> {
+    state.sync.status()
+}
+
+// Spec: tandem.SYN-1, tandem.SYN-24
+#[tauri::command]
+async fn sync_now(state: State<'_, AppState>) -> Result<Vec<SyncResult>, String> {
+    let sync = state.sync.clone();
+    Ok(sync.round().await.into_iter().map(|(key, r)| SyncResult { key, problem: r.err() }).collect())
+}
+
+// Spec: tandem.SYN-9, tandem.SYN-21
+#[tauri::command]
+fn sync_show_code(role: sync::session::CodeRole, state: State<'_, AppState>) -> Result<sync::runtime::ShownCode, String> {
+    state.sync.show_code(role)
+}
+
+#[tauri::command]
+fn sync_cancel_code(state: State<'_, AppState>) {
+    state.sync.cancel_code();
+}
+
+// Spec: tandem.SYN-22
+#[tauri::command]
+fn sync_read_code(text: String, state: State<'_, AppState>) -> Result<sync::runtime::CodePreview, String> {
+    state.sync.read_code(&text)
+}
+
+// Spec: tandem.SYN-9, tandem.SYN-22, tandem.SYN-24
+#[tauri::command]
+async fn sync_use_code(text: String, state: State<'_, AppState>) -> Result<UseCodeResult, String> {
+    let sync = state.sync.clone();
+    Ok(match sync.use_code(&text).await {
+        Ok(used) => UseCodeResult { used: Some(used), problem: None },
+        Err(problem) => UseCodeResult { used: None, problem: Some(problem) },
+    })
+}
+
+// Spec: tandem.SYN-23
+#[tauri::command]
+async fn sync_check(state: State<'_, AppState>) -> Result<sync::runtime::Check, String> {
+    let sync = state.sync.clone();
+    sync.check().await
+}
+
+/// Open the computer's setting that lets the app onto the local network.
+// Spec: tandem.SYN-24
+#[tauri::command]
+fn sync_open_network_settings() -> Result<(), String> {
+    if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork")
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Where the ledger lives. Development builds can never touch production data:
 ///
 /// * `bun run app` uses `tauri.dev.conf.json`, whose separate identifier
@@ -540,6 +624,12 @@ pub fn run() {
             if db::is_new(&mut conn)? {
                 db::migrate_from_json(&mut conn, &dir)?;
             }
+            // Spec: tandem.SYN-16
+            if sync::store::restored_by_marker(&mut conn, &db_path)? {
+                sync::store::start_over(&mut conn)?;
+            }
+            sync::store::ensure_device(&mut conn, sync::wire::generate_keys, &sync::device_name(), now_unix() as i64)?;
+            sync::store::write_marker(&mut conn, &db_path)?;
             let ledger = db::load(&mut conn)?;
             let settings = db::load_settings(&mut conn)?;
             app.manage(AppState {
@@ -548,7 +638,10 @@ pub fn run() {
                 db_path,
                 settings: Mutex::new(settings),
                 analyst: analyst::Runtime::default(),
+                sync: std::sync::Arc::default(),
             });
+            let host = std::sync::Arc::new(sync::app::AppHost { app: app.handle().clone(), data_dir: dir.clone() });
+            app.state::<AppState>().sync.start(host, dir);
             #[cfg(target_os = "macos")]
             menu::install(app)?;
             Ok(())
@@ -584,6 +677,14 @@ pub fn run() {
             analyst_stop,
             analyst_undo,
             analyst_confirm,
+            sync_status,
+            sync_now,
+            sync_show_code,
+            sync_cancel_code,
+            sync_read_code,
+            sync_use_code,
+            sync_check,
+            sync_open_network_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

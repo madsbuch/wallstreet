@@ -523,3 +523,83 @@ fn a_device_restored_from_an_older_copy_learns_it_from_the_other() {
     assert!(phone.prices().contains_key("B"), "what the copy lacked came back from the Mac");
     let _ = std::fs::remove_file(&copy);
 }
+
+/// Two running devices on this machine: one shows a code, the other uses it,
+/// then they sync in rounds over TCP.
+// Spec: tandem.SYN-1, tandem.SYN-5, tandem.SYN-9, tandem.SYN-23, tandem.SYN-28
+#[test]
+fn two_running_devices_pair_and_sync_over_tcp() {
+    use super::runtime::Runtime;
+    use std::sync::Arc;
+
+    struct Shared(Arc<TestHost>, Arc<Runtime>);
+    impl Host for Shared {
+        fn db(&self) -> Result<MutexGuard<'_, SqliteConnection>, String> {
+            self.0.db()
+        }
+        fn apply(&self, changes: &[Change]) -> Result<usize, String> {
+            self.0.apply(changes)
+        }
+        fn replace(&self, collection: &str) -> Result<(), String> {
+            self.0.replace(collection)
+        }
+        fn name(&self) -> String {
+            self.0.name()
+        }
+        fn take_code(&self, token: &str) -> Option<CodeRole> {
+            self.1.take_code(token)
+        }
+        fn now(&self) -> i64 {
+            100
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("wallstreet-rt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let start = |name: &str| {
+        let h = Arc::new(TestHost::new(name));
+        let rt = Arc::new(Runtime::default());
+        rt.start(Arc::new(Shared(h.clone(), rt.clone())), dir.clone());
+        (h, rt)
+    };
+    let (mac, mac_rt) = start("Mac");
+    let (phone, phone_rt) = start("Phone");
+    mac.price("A", 1);
+    tauri::async_runtime::block_on(async {
+        // Wait until both listen.
+        for _ in 0..100 {
+            if mac_rt.status().is_ok_and(|s| s.port.is_some()) && phone_rt.status().is_ok_and(|s| s.port.is_some()) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let shown = mac_rt.show_code(CodeRole::Invite).unwrap();
+        assert!(shown.svg.contains("<svg"));
+        // The code holds the Mac's addresses; on loopback, say where it is.
+        let mut code = super::pairing::decode(&shown.text, 0).unwrap();
+        code.a = vec![format!("127.0.0.1:{}", mac_rt.status().unwrap().port.unwrap())];
+        let text = super::pairing::encode(&code);
+        mac_rt.cancel_code();
+        assert!(phone_rt.use_code(&text).await.is_err(), "a cancelled code no longer works");
+        let shown = mac_rt.show_code(CodeRole::Invite).unwrap();
+        let mut code = super::pairing::decode(&shown.text, 0).unwrap();
+        code.a = vec![format!("127.0.0.1:{}", mac_rt.status().unwrap().port.unwrap())];
+        let text = super::pairing::encode(&code);
+        assert!(!phone_rt.read_code(&text).unwrap().replaces_data, "the phone has nothing to lose");
+        let used = phone_rt.use_code(&text).await.unwrap();
+        assert!(used.joined && used.name == "Mac");
+        assert_eq!(phone.prices(), mac.prices());
+
+        // Later changes on either side arrive in a round.
+        mac.price("B", 2);
+        let results = phone_rt.round().await;
+        assert!(results.iter().all(|(_, r)| r.is_ok()), "{results:?}");
+        assert!(phone.prices().contains_key("B"));
+        let status = mac_rt.status().unwrap();
+        assert_eq!(status.devices.len(), 2);
+        let phone_seen = status.devices.iter().find(|d| !d.this_device).unwrap();
+        assert!(phone_seen.last_reached_us.is_some(), "the Mac saw the phone reach it");
+        let check = phone_rt.check().await.unwrap();
+        assert!(check.devices.iter().any(|d| d.name == "Mac" && d.reached), "{check:?}");
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
