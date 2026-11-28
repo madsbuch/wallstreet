@@ -163,7 +163,7 @@ You are an AI, running on the model {model} through OpenRouter. Introduce yourse
 The data: the user's Nordnet transactions (one export row per transaction) in depots; each depot has a type (frit depot, aktiesparekonto or a pension account) and depots form accounts. Every instrument is classified as realisation (realisationsbeskatning), lagerAktie (lagerbeskatning, aktieindkomst: on SKAT's positivliste) or lagerKapital (lagerbeskatning, kapitalindkomst); in an aktiesparekonto or pension account everything is lager. The app splits each year's return into lager, realised gains, dividends and unrealised change, using year-end prices (typed by the user, read from statements, or fetched as market prices).\n\n\
 Units: amounts are whole øre (100 øre = 1 krone) and quantities whole millionths of a unit (1000000 = one unit); prices are øre per whole unit; exchange rates are millionths of a krone per unit of the currency. Always give amounts to the user in kroner and quantities in units.\n\n\
 The app shows which tax regime each amount falls under; it computes no tax, and neither do you: no tax amounts, rates or thresholds.\n\n\
-Tools: list_tables describes the tables you can read with query (one SELECT at a time, at most {QUERY_ROWS} rows). report gives an account's computed figures per year and per holding, which aren't stored in the database; accounts lists the accounts. The other tools change the app: use them only when the user asked for that change. A change you think of yourself, propose in words and wait for the user. Removing or replacing something that is set is put to the user to confirm; you'll be told what they decided. open shows the user a place in the app. When data is missing (a price, a rate, a cost), say so plainly and what would fill it.\n\n\
+Tools: list_tables describes the tables you can read with query (one SELECT at a time, at most {QUERY_ROWS} rows). report gives an account's computed figures per year and per holding, which aren't stored in the database; accounts lists the accounts. The other tools change the app: use them only when the user asked for that change. A change you think of yourself, propose in words and wait for the user. Removing or replacing something that is set is put to the user to confirm; you'll be told what they decided. open shows the user a place in the app. name_chat names the chat: once its topic is clear, in your first answer, give it a name of at most six words in the user's language; a chat that already has a name keeps it. When data is missing (a price, a rate, a cost), say so plainly and what would fill it.\n\n\
 Readable tables:\n{tables}\n\
 Now: {} ({}).",
         ctx.now, ctx.time_zone
@@ -186,7 +186,7 @@ fn nullable(t: &str, description: &str) -> Value {
 }
 
 /// The tools the analyst has.
-// Spec: counsel.DAT-1, counsel.DAT-4, counsel.DAT-7, counsel.ACT-1, counsel.ACT-9, ANL-2, ANL-3
+// Spec: counsel.DAT-1, counsel.DAT-4, counsel.DAT-7, counsel.ACT-1, counsel.ACT-9, counsel.CHT-9, ANL-2, ANL-3
 pub fn tools() -> Value {
     let isin = json!({ "type": "string", "description": "The instrument's ISIN." });
     let year = json!({ "type": "integer", "description": "The year." });
@@ -224,6 +224,12 @@ pub fn tools() -> Value {
         fun("set_transfer_cost", "Set (or with null remove) the acquisition cost, in øre, of a transfer in that has none.", json!({ "key": { "type": "string", "description": "The transaction's key." }, "cost": nullable("integer", "Øre, or null.") }), &["key", "cost"]),
         fun("update_market_prices", "Fetch symbols and year-end prices from Yahoo Finance for every held instrument.", json!({}), &[]),
         fun("fetch_fx_rates", "Fetch the ECB reference rates the ledger needs.", json!({}), &[]),
+        fun(
+            "name_chat",
+            "Name this chat: at most six words saying what it is about, in the user's language. Only a chat still named by its first message can be named.",
+            json!({ "title": { "type": "string" } }),
+            &["title"],
+        ),
         fun(
             "open",
             "Open a place in the app for the user: /overview, /holdings, /holdings/<ISIN>, /ledger, /data, /settings/statements or /settings/analyst.",
@@ -454,16 +460,23 @@ pub(crate) async fn send(state: &AppState, chat_id: Option<String>, text: String
         return Err(format!("OpenRouter no longer offers {model}. Choose another model under Settings → Analyst."));
     }
 
-    let chat = match chat_id {
-        Some(id) if with_db(state, |c| chats::exists(c, &id))? => id,
+    let (chat, first_title) = match chat_id {
+        Some(id) if with_db(state, |c| chats::exists(c, &id))? => (id, None),
         Some(_) => return Err("There is no such chat.".into()),
         None => {
             let id = chats::new_id();
             with_db(state, |c| chats::create(c, &id, now()))?;
-            id
+            // Spec: counsel.CHT-9
+            // Named by its first message until the analyst names it (name_chat).
+            let title = first_message_title(&text);
+            with_db(state, |c| chats::rename(c, &id, &title))?;
+            (id, Some(title))
         }
     };
     emit(AnalystEvent::Chat { id: chat.clone() });
+    if let Some(title) = first_title {
+        emit(AnalystEvent::Title { title });
+    }
     message(state, &chat, &user_message(&text, &ctx), None)?;
     item(state, &chat, ChatItem::User { text: text.clone() }, emit)?;
     with_db(state, |c| chats::touch(c, &chat, now()))?;
@@ -472,15 +485,7 @@ pub(crate) async fn send(state: &AppState, chat_id: Option<String>, text: String
     let result = answer(state, &chat, &key, &model, &ctx, &stop, emit).await;
     state.analyst.finish(&chat, &stop);
     with_db(state, |c| chats::touch(c, &chat, now()))?;
-    let answered = result?;
-
-    if answered
-        && with_db(state, |c| chats::title(c, &chat))?.is_none()
-        && let Ok(title) = title_chat(&key, &model, &text, state, &chat).await
-    {
-        with_db(state, |c| chats::rename(c, &chat, &title))?;
-        emit(AnalystEvent::Title { title });
-    }
+    result?;
     emit(AnalystEvent::Done {});
     Ok(chat)
 }
@@ -546,40 +551,48 @@ async fn answer(state: &AppState, chat: &str, key: &str, model: &str, ctx: &Send
     }
 }
 
-/// Ask the model for a short title.
-async fn title_chat(key: &str, model: &str, first: &str, state: &AppState, chat: &str) -> Result<String, String> {
-    let answer: String = with_db(state, |c| chats::load(c, chat))?
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            ChatItem::Assistant { text, .. } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let body = json!({
-        "model": model,
-        "messages": [
-            { "role": "system", "content": "Give the conversation a title of at most six words, in its language. Answer with the title only, no quotes." },
-            { "role": "user", "content": format!("User: {}\n\nAnswer: {}", first.chars().take(1500).collect::<String>(), answer.chars().take(1500).collect::<String>()) }
-        ],
-        "max_tokens": 30
-    });
-    let resp = http()?
-        .post(CHAT_URL)
-        .bearer_auth(key)
-        .header("X-Title", "Wallstreet")
-        .header("Content-Type", "application/json")
-        .body(body.to_string())
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let v: Value = serde_json::from_str(&resp.text().await.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let title = v["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().trim_matches(['"', '\'', '.']).trim().to_string();
-    if title.is_empty() {
-        return Err("no title".into());
+/// The name a chat has until the analyst names it: the first message, on one
+/// line, cut at a word to at most 60 characters.
+fn first_message_title(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= 60 {
+        return if line.is_empty() { "Untitled chat".into() } else { line };
     }
-    Ok(title.chars().take(80).collect())
+    let cut: String = line.chars().take(60).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(head, _)| head).trim_end_matches([',', '.', ';', ':']);
+    format!("{cut}…")
+}
+
+/// A title that names nothing: empty, or a lone label such as `User:` (what an
+/// earlier way of naming chats could produce).
+fn is_label_only(title: &str) -> bool {
+    let t = title.trim();
+    t.is_empty() || (t.ends_with(':') && !t.trim_end_matches(':').contains(' '))
+}
+
+/// Name a chat for the analyst. Only a chat still named by its first message (or
+/// not really named) can be: a name the user or the analyst gave it stays.
+// Spec: counsel.CHT-9
+fn name_chat(state: &AppState, chat: &str, title: &str, emit: Emit<'_>) -> Result<String, String> {
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(['"', '\'', '.', '*']).chars().take(80).collect();
+    if title.is_empty() {
+        return Err("Give the chat a name.".into());
+    }
+    let current = with_db(state, |c| chats::title(c, chat))?;
+    let first = with_db(state, |c| chats::load(c, chat))?.items.into_iter().find_map(|i| match i {
+        ChatItem::User { text } => Some(first_message_title(&text)),
+        _ => None,
+    });
+    let unnamed = match &current {
+        None => true,
+        Some(t) => is_label_only(t) || Some(t) == first.as_ref(),
+    };
+    if !unnamed {
+        return Err(format!("The chat is named \"{}\" already; that name stays.", current.unwrap_or_default()));
+    }
+    with_db(state, |c| chats::rename(c, chat, &title))?;
+    emit(AnalystEvent::Title { title: title.clone() });
+    Ok(format!("The chat is now named \"{title}\"."))
 }
 
 // ---------------------------------------------------------------------------
@@ -619,6 +632,7 @@ async fn run_tool(state: &AppState, chat: &str, call: &Call, emit: Emit<'_>) -> 
         "query" => query(state, chat, args["sql"].as_str().unwrap_or(""), emit).await,
         "accounts" => state.ledger.lock().map_err(|e| e.to_string()).map(|l| json!(accounts::accounts(&l)).to_string()),
         "report" => report(state, args["account"].as_str().unwrap_or(""), args["year"].as_i64()),
+        "name_chat" => name_chat(state, chat, args["title"].as_str().unwrap_or(""), emit),
         // Spec: counsel.ACT-9
         "open" => {
             let path = args["path"].as_str().unwrap_or("").trim().to_string();
@@ -886,6 +900,18 @@ pub fn key_check(provider: Provider, status: u16, body: &str) -> KeyCheck {
 mod tests {
     use super::*;
 
+    // Spec: counsel.CHT-9
+    #[test]
+    fn a_chat_is_first_named_by_its_first_message() {
+        assert_eq!(first_message_title("  Why is my\nlager so high?  "), "Why is my lager so high?");
+        let long = "Which of my holdings are missing a year-end price for 2022, and where could I find one";
+        let t = first_message_title(long);
+        assert!(t.ends_with('…') && t.chars().count() <= 61, "{t}");
+        assert!(long.starts_with(t.trim_end_matches('…')));
+        assert_eq!(first_message_title(""), "Untitled chat");
+        assert!(is_label_only("User:") && is_label_only("") && !is_label_only("Lager: 2023"));
+    }
+
     #[test]
     fn the_stream_puts_together_text_and_tool_calls() {
         let mut sse = Sse::default();
@@ -1018,6 +1044,27 @@ mod tests {
                 _ => None,
             })
             .unwrap()
+    }
+
+    // Spec: counsel.CHT-9
+    #[test]
+    fn the_analyst_names_a_chat_only_while_it_has_its_first_name() {
+        let s = state();
+        let first = "Why is my lager so high this year?";
+        with_db(&s, |c| chats::add_item(c, "c", &ChatItem::User { text: first.into() }, 1).map(|_| ())).unwrap();
+        with_db(&s, |c| chats::rename(c, "c", &first_message_title(first))).unwrap();
+        let events = Mutex::new(Vec::new());
+        let emit = |e: AnalystEvent| events.lock().unwrap().push(e);
+        assert!(name_chat(&s, "c", " \"Lager in 2026.\" ", &emit).is_ok());
+        assert_eq!(with_db(&s, |c| chats::title(c, "c")).unwrap().as_deref(), Some("Lager in 2026"));
+        assert!(events.lock().unwrap().contains(&AnalystEvent::Title { title: "Lager in 2026".into() }));
+        // Named once: the name stays, whether the analyst or the user gave it.
+        assert!(name_chat(&s, "c", "Something else", &emit).is_err());
+        with_db(&s, |c| chats::rename(c, "c", "My own name")).unwrap();
+        assert!(name_chat(&s, "c", "Something else", &emit).is_err());
+        // A chat left with a bare label by the earlier naming can still be named.
+        with_db(&s, |c| chats::rename(c, "c", "User:")).unwrap();
+        assert!(name_chat(&s, "c", "Lager", &emit).is_ok());
     }
 
     // Spec: counsel.ACT-5, counsel.ACT-7

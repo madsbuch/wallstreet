@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import Markdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Link as PathLink, useLocation, useNavigate } from "react-router";
 import { api, errorMessage, type ChatItem, type ChatSummary, type SendContext, type Status } from "../api";
 import { Link } from "../router";
@@ -6,6 +8,25 @@ import { Icon, ICONS } from "./Icon";
 
 /** The agent's profession, the name its messages show under (counsel.profession). */
 const PROFESSION = "Analyst";
+
+// The chat last open, to come back to it when the panel opens again. Dev builds keep their own.
+// Spec: DEV-2
+const CHAT_KEY = import.meta.env.DEV ? "wallstreet.dev.analyst-chat" : "wallstreet.analyst-chat";
+function lastChat(): string | null {
+  try {
+    return localStorage.getItem(CHAT_KEY);
+  } catch {
+    return null;
+  }
+}
+function rememberChat(id: string | null) {
+  try {
+    if (id) localStorage.setItem(CHAT_KEY, id);
+    else localStorage.removeItem(CHAT_KEY);
+  } catch {
+    /* storage unavailable: the panel opens on the list */
+  }
+}
 
 /** The analyst's chat: beside the open place on a computer, over it on a narrow screen. */
 // Spec: UI-9, ANL-1, counsel.CHT-2
@@ -19,13 +40,23 @@ export function AnalystPanel({
   onChanged: () => Promise<void>;
 }) {
   // null: the list of chats; "new": a chat not started yet; otherwise a chat's id.
-  const [open, setOpen] = useState<string | null>("new");
+  // The panel opens on the chat last open, or on the list.
+  const [open, setOpenState] = useState<string | null>(lastChat);
+  const setOpen = (next: string | null) => {
+    setOpenState(next);
+    rememberChat(next === "new" ? null : next);
+  };
 
   return (
     <aside className="analyst" aria-label={PROFESSION}>
       <div className="analyst-head">
-        <button className="icon-btn" onClick={() => setOpen(null)} title="All chats" aria-label="All chats">
+        <button
+          className={open === null ? "icon-btn active" : "icon-btn"}
+          onClick={() => setOpen(null)}
+          aria-pressed={open === null}
+        >
           <Icon d={ICONS.holdings} />
+          <span>Chats</span>
         </button>
         <strong className="analyst-title">{PROFESSION}</strong>
         <button className="btn small ghost" onClick={() => setOpen("new")}>
@@ -44,6 +75,7 @@ export function AnalystPanel({
           status={status}
           onStarted={setOpen}
           onDeleted={() => setOpen(null)}
+          onMissing={() => setOpen(null)}
           onNew={() => setOpen("new")}
           onChanged={onChanged}
         />
@@ -107,11 +139,14 @@ function ChatView({
   onDeleted,
   onNew,
   onChanged,
+  onMissing,
 }: {
   chatId: string | null;
   status: Status;
   onStarted: (id: string) => void;
   onDeleted: () => void;
+  /** The chat to open no longer exists. */
+  onMissing: () => void;
   onNew: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -138,8 +173,17 @@ function ChatView({
   }, []);
 
   useEffect(() => {
-    if (chatId) void reload(chatId);
-  }, [chatId, reload]);
+    if (!chatId) return;
+    api.chat(chatId).then(
+      (c) => {
+        setTitle(c.title);
+        setItems(c.items);
+      },
+      () => onMissing(),
+    );
+    // Only when the chat to show changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatId]);
   useEffect(() => end.current?.scrollIntoView({ block: "end" }), [items, live]);
 
   const analyst = status.analyst;
@@ -325,6 +369,27 @@ function ChatView({
   );
 }
 
+/** How the analyst's Markdown is shown: addresses in the app open in it; nothing else
+ * navigates the window or loads anything from the network. Raw HTML is never rendered. */
+const MARKDOWN: Components = {
+  a: ({ href, children }) =>
+    href?.startsWith("/") ? (
+      <PathLink to={href}>{children}</PathLink>
+    ) : (
+      <span className="md-link" title={href}>
+        {children}
+        {href && typeof children === "string" && children !== href ? <span className="muted"> ({href})</span> : null}
+      </span>
+    ),
+  img: ({ alt }) => <span className="muted">[{alt || "image"}]</span>,
+  table: ({ children }) => (
+    <div className="table-wrap">
+      <table className="md-table">{children}</table>
+    </div>
+  ),
+};
+
+// Spec: counsel.CHT-8
 function AssistantText({ text, model, stopped }: { text: string; model?: string; stopped?: boolean }) {
   return (
     <div className="msg assistant">
@@ -332,7 +397,11 @@ function AssistantText({ text, model, stopped }: { text: string; model?: string;
         {PROFESSION}
         {model ? <span className="muted"> · {model}</span> : null}
       </div>
-      <div className="msg-text">{text}</div>
+      <div className="msg-text md">
+        <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN}>
+          {text}
+        </Markdown>
+      </div>
       {stopped && <div className="small muted">Stopped.</div>}
     </div>
   );

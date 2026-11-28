@@ -141,8 +141,8 @@
       "id": "counsel",
       "at": "counsel",
       "from": "madsbuch/spec-repo",
-      "commit": "3c2fdd36b5f7a85f7f24b1c3646fd5cf000feefd",
-      "tree": "e038f90dffdd06fa28e3983269e648ac64293a0b",
+      "commit": "7b3d7605b84d934f23316c61f6b483e127bc07b4",
+      "tree": "f7b922bcb64fc15337c1c40fae20fc27ed14391d",
       "values": [
         {
           "id": "counsel.profession",
