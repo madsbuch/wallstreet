@@ -22,6 +22,12 @@ use super::wire::{self, Intent};
 const ROUND: Duration = Duration::from_secs(60);
 /// How long the connection check listens for the others.
 const SEARCH: Duration = Duration::from_secs(3);
+/// The longest one conversation may take; a device that stops answering is let go.
+const SESSION: Duration = Duration::from_secs(300);
+
+async fn bounded<T>(f: impl std::future::Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
+    tokio::time::timeout(SESSION, f).await.unwrap_or_else(|_| Err(Failure::Broken("the other device stopped answering".into())))
+}
 
 fn now() -> i64 {
     crate::ledger::now_unix() as i64
@@ -194,7 +200,7 @@ impl Runtime {
             let me = self.clone();
             tauri::async_runtime::spawn(async move {
                 let Ok(host) = me.host() else { return };
-                let result = session::respond(host.as_ref(), stream).await;
+                let result = bounded(session::respond(host.as_ref(), stream)).await;
                 if let Ok(out) = &result {
                     me.record(out, Ok(()));
                     if out.joined {
@@ -269,7 +275,7 @@ impl Runtime {
         let mut blocked = None;
         for (key, addrs) in targets {
             let result = match discovery::connect_any(&addrs).await {
-                Ok((stream, addr)) => match session::initiate(host.as_ref(), stream, Intent::Sync { collection: tag.clone() }, key.as_deref(), None).await {
+                Ok((stream, addr)) => match bounded(session::initiate(host.as_ref(), stream, Intent::Sync { collection: tag.clone() }, key.as_deref(), None)).await {
                     Ok(out) => {
                         if let Ok(mut c) = host.db() {
                             let _ = store::note_addresses(&mut c, &out.remote_key, &out.remote_device, &[addr.to_string()]);
@@ -391,7 +397,7 @@ impl Runtime {
             Ok(s) => s,
             Err(errors) => return Err(diagnose::explain(diagnose::of_connect(&errors, diagnose::local_network_blocked(), &diagnose::local_addresses()))),
         };
-        let out = session::initiate(host.as_ref(), stream, Intent::Pair { token: code.t.clone() }, Some(&code.k), Some(code.r))
+        let out = bounded(session::initiate(host.as_ref(), stream, Intent::Pair { token: code.t.clone() }, Some(&code.k), Some(code.r)))
             .await
             .map_err(|f| diagnose::explain(diagnose::of_failure(&f)))?;
         self.record(&out, Ok(()));
@@ -513,7 +519,7 @@ impl Runtime {
                 Some(Reason::NoAddress)
             } else {
                 match discovery::connect_any(&addrs).await {
-                    Ok((stream, _)) => match session::initiate(host.as_ref(), stream, Intent::Check, Some(&key), None).await {
+                    Ok((stream, _)) => match bounded(session::initiate(host.as_ref(), stream, Intent::Check, Some(&key), None)).await {
                         Ok(_) => None,
                         Err(f) => Some(diagnose::of_failure(&f)),
                     },
