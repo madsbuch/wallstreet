@@ -21,7 +21,14 @@ import {
   parseStatementResult,
   parseStatus,
   parseTransactions,
+  parseSyncStatus,
+  parseSyncResults,
+  parseShownCode,
+  parseCodePreview,
+  parseUseCodeResult,
+  parseSyncCheck,
   type Classification,
+  type CodeRole,
   type DepotKind,
   type ReaderProvider,
   type AnalystEvent,
@@ -39,9 +46,12 @@ export type {
   ModelInfo,
   UndoResult,
   Classification,
+  CodePreview,
+  CodeRole,
   CostNeed,
   DepotInfo,
   DepotKind,
+  Explained,
   Figure,
   FxNeed,
   IngestResult,
@@ -54,6 +64,10 @@ export type {
   StatementProposal,
   StatementResult,
   Status,
+  ShownCode,
+  SyncCheck,
+  SyncDevice,
+  SyncStatus,
   Transaction,
   TxKind,
   YearSummary,
@@ -132,6 +146,17 @@ export const api = {
   undo: async (changeId: string) => parseUndoResult(await invoke("analyst_undo", { changeId })),
   confirm: async (changeId: string, accept: boolean) =>
     parseNothing(await invoke("analyst_confirm", { changeId, accept })),
+
+  // Sync with the other devices (Tandem).
+  syncStatus: async () => parseSyncStatus(await invoke("sync_status")),
+  syncNow: async () => parseSyncResults(await invoke("sync_now")),
+  showCode: async (role: CodeRole) => parseShownCode(await invoke("sync_show_code", { role })),
+  cancelCode: async () => parseNothing(await invoke("sync_cancel_code")),
+  /** What using a code would do, for the user to agree to first. */
+  readCode: async (text: string) => parseCodePreview(await invoke("sync_read_code", { text })),
+  useCode: async (text: string) => parseUseCodeResult(await invoke("sync_use_code", { text })),
+  checkConnection: async () => parseSyncCheck(await invoke("sync_check")),
+  openNetworkSettings: async () => parseNothing(await invoke("sync_open_network_settings")),
 };
 
 /** What the user has open as they send a message, and their time (counsel.DAT-8, counsel.IDN-3). */

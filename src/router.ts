@@ -13,6 +13,7 @@ export type Path =
   | `/settings`
   | `/settings/analyst`
   | `/settings/statements`
+  | `/settings/sync`
 
 export type Params = {
   '/holdings/:isin': { isin: string }

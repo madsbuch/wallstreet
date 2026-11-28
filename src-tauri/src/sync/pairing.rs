@@ -9,7 +9,7 @@ use super::wire;
 
 /// How long a pairing code works (spec value `tandem.pairing-lifetime`, 10 min).
 // Spec: tandem.SYN-9
-pub const LIFETIME_SECS: i64 = 10 * 60;
+pub const LIFETIME_SECS: i64 = 600;
 
 const PREFIX: &str = "wallstreet-pair:";
 

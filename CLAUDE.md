@@ -36,7 +36,8 @@ before editing the spec).
 - Constants in the code follow the spec's named values; change both together.
   `tests/values.test.ts` holds them to the spec: theme colours, account types,
   the quantity scale (Rust and Lean), the conformance case count, Yahoo's retry
-  policy and the development identifier suffix.
+  policy, the development identifier suffix, and Tandem's pairing-code lifetime
+  and snapshot ages.
 - `tests/spec.test.ts` (part of `bun test`, and of `bun run test`) checks the
   spec: schema, unique ids, references, named values, histories, imported
   shared parts, and that every `Spec:` citation names a requirement that holds.

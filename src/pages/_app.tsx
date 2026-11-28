@@ -82,6 +82,15 @@ export default function Layout() {
     });
   }, [report, refresh]);
 
+  // Changes from another device arrived: show them.
+  // Spec: tandem.SYN-1
+  useEffect(() => {
+    const unlisten = listen("sync-changed", () => void refresh()).catch(() => () => {});
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, [refresh]);
+
   // Where the user was before opening the settings, to go back there on leaving them.
   // Spec: dial.ENT-7
   const inSettings = location.pathname === "/settings" || location.pathname.startsWith("/settings/");

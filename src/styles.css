@@ -1311,3 +1311,45 @@ input:focus {
 .md-link {
   text-decoration: underline dotted;
 }
+
+/* Spec: UI-8 */
+/* Settings → Sync */
+.sync-devices {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  display: grid;
+  gap: 8px;
+}
+.sync-code {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.sync-qr {
+  width: 240px;
+  max-width: 100%;
+  background: #fff;
+  border-radius: 8px;
+  padding: 8px;
+}
+.sync-camera {
+  width: 320px;
+  max-width: 100%;
+  border-radius: 8px;
+  background: #000;
+}
+.sync-check {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sync-problem {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.sync-code textarea {
+  width: 100%;
+  min-width: 260px;
+}

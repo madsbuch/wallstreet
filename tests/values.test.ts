@@ -140,6 +140,20 @@ describe("constants follow the spec's named values", () => {
     expect(intConst(analyst, /pub const QUERY_TIMEOUT_MS: u64 = ([\d_]+);/)).toBe(Number(timeout[1]) * 1000);
   });
 
+  // Spec: tandem.SYN-9, tandem.SYN-18
+  test("pairing codes and snapshots", () => {
+    const seconds = (id: string) => {
+      const m = String(value(id).value).match(/^(\d+)(min|d)$/);
+      if (!m?.[1]) throw new Error(`${id} is not minutes or days`);
+      return Number(m[1]) * (m[2] === "min" ? 60 : 24 * 60 * 60);
+    };
+    const pairing = read("src-tauri/src/sync/pairing.rs");
+    expect(intConst(pairing, /pub const LIFETIME_SECS: i64 = ([\d_]+);/)).toBe(seconds("tandem.pairing-lifetime"));
+    const snapshots = read("src-tauri/src/sync/snapshots.rs");
+    expect(intConst(snapshots, /pub const DAILY_DAYS: i64 = (\d+);/) * 86400).toBe(seconds("tandem.snapshot-daily"));
+    expect(intConst(snapshots, /pub const WEEKLY_DAYS: i64 = (\d+);/) * 86400).toBe(seconds("tandem.snapshot-weekly"));
+  });
+
   // Spec: keel.ENG-3
   test("packages wait the minimum release age", () => {
     const age = String(value("keel.deps-minimum-age").value).match(/^(\d+)d$/);

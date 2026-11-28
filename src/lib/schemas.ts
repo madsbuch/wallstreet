@@ -388,3 +388,99 @@ export function parseCommandCount(raw: unknown): number {
 export function parseNothing(raw: unknown): void {
   z.null().or(z.undefined()).parse(raw);
 }
+
+// ---------------------------------------------------------------------------
+// Sync (Settings → Sync)
+// ---------------------------------------------------------------------------
+
+export const CodeRoleSchema = z.enum(["invite", "join"]);
+export type CodeRole = z.infer<typeof CodeRoleSchema>;
+
+const ReasonSchema = z.enum([
+  "blocked",
+  "notListening",
+  "notAnswering",
+  "otherNetwork",
+  "notRunning",
+  "noAddress",
+  "notOfCollection",
+  "otherVersion",
+  "codeUsed",
+  "wrongDevice",
+  "broken",
+]);
+
+/** A reason a device can't be reached, said once, beside its fix. */
+const ExplainedSchema = z.object({
+  reason: ReasonSchema,
+  says: z.string(),
+  fix: z.string(),
+  opensSettings: z.boolean(),
+});
+export type Explained = z.infer<typeof ExplainedSchema>;
+
+const ShownCodeSchema = z.object({ text: z.string(), svg: z.string(), expiresAt: z.number(), role: CodeRoleSchema });
+export type ShownCode = z.infer<typeof ShownCodeSchema>;
+
+const SyncDeviceSchema = z.object({
+  key: z.string(),
+  short: z.string(),
+  name: z.string(),
+  thisDevice: z.boolean(),
+  lastSynced: z.number().nullable(),
+  lastReachedUs: z.number().nullable(),
+  problem: ExplainedSchema.nullable(),
+});
+export type SyncDevice = z.infer<typeof SyncDeviceSchema>;
+
+const SyncStatusSchema = z.object({
+  name: z.string(),
+  devices: z.array(SyncDeviceSchema),
+  port: z.number().nullable(),
+  hasData: z.boolean(),
+  shown: ShownCodeSchema.nullable(),
+});
+export type SyncStatus = z.infer<typeof SyncStatusSchema>;
+
+const SyncResultSchema = z.object({ key: z.string(), problem: ExplainedSchema.nullable() });
+
+const CodePreviewSchema = z.object({
+  name: z.string(),
+  role: CodeRoleSchema,
+  replacesData: z.boolean(),
+  expiresAt: z.number(),
+});
+export type CodePreview = z.infer<typeof CodePreviewSchema>;
+
+const UseCodeResultSchema = z.object({
+  used: z.object({ joined: z.boolean(), name: z.string() }).nullable(),
+  problem: ExplainedSchema.nullable(),
+});
+
+const SyncCheckSchema = z.object({
+  addresses: z.array(z.string()),
+  port: z.number().nullable(),
+  listenError: z.string().nullable(),
+  answering: z.array(z.string()),
+  devices: z.array(
+    z.object({
+      name: z.string(),
+      kind: z.enum(["collection", "lastCode"]),
+      addresses: z.array(z.string()),
+      answeredSearch: z.boolean(),
+      reached: z.boolean(),
+      reason: ReasonSchema.nullable(),
+      lastSynced: z.number().nullable(),
+      lastReachedUs: z.number().nullable(),
+    }),
+  ),
+  problems: z.array(z.object({ explained: ExplainedSchema, devices: z.array(z.string()) })),
+});
+export type SyncCheck = z.infer<typeof SyncCheckSchema>;
+
+export const parseSyncStatus = (raw: unknown) => SyncStatusSchema.parse(raw);
+export const parseSyncResults = (raw: unknown) => z.array(SyncResultSchema).parse(raw);
+export const parseShownCode = (raw: unknown) => ShownCodeSchema.parse(raw);
+export const parseCodePreview = (raw: unknown) => CodePreviewSchema.parse(raw);
+export const parseUseCodeResult = (raw: unknown) => UseCodeResultSchema.parse(raw);
+export const parseSyncCheck = (raw: unknown) => SyncCheckSchema.parse(raw);
