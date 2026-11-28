@@ -8,6 +8,9 @@
 //! `--update` first runs what "Update prices" does (Yahoo, OpenFIGI, ECB rates) on
 //! the loaded copy, in memory only: the file is never written (a database is read
 //! through a temporary copy).
+// Spec: keel.TYP-5
+#![forbid(unsafe_code)]
+
 
 use std::collections::BTreeSet;
 

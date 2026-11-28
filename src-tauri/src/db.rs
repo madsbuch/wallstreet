@@ -486,6 +486,8 @@ const OPENROUTER_KEY: &str = "reader.openrouter_api_key";
 const ANTHROPIC_KEY: &str = "reader.anthropic_api_key";
 const OPENROUTER_MODEL: &str = "reader.openrouter_model";
 const ANTHROPIC_MODEL: &str = "reader.anthropic_model";
+const ANALYST_MODEL: &str = "analyst.model";
+const ANALYST_MODEL_MISSING: &str = "analyst.model_missing";
 
 // Spec: STM-3
 pub fn load_settings(conn: &mut SqliteConnection) -> DbResult<Settings> {
@@ -497,6 +499,8 @@ pub fn load_settings(conn: &mut SqliteConnection) -> DbResult<Settings> {
         anthropic_api_key: kv.get(ANTHROPIC_KEY).cloned(),
         openrouter_model: kv.get(OPENROUTER_MODEL).cloned(),
         anthropic_model: kv.get(ANTHROPIC_MODEL).cloned(),
+        analyst_model: kv.get(ANALYST_MODEL).cloned(),
+        analyst_model_missing: kv.get(ANALYST_MODEL_MISSING).is_some_and(|v| v == "1"),
     })
 }
 
@@ -512,6 +516,8 @@ fn write_settings(c: &mut SqliteConnection, s: &Settings) -> QueryResult<()> {
     kv.push((ANTHROPIC_KEY, s.anthropic_api_key.clone()));
     kv.push((OPENROUTER_MODEL, s.openrouter_model.clone()));
     kv.push((ANTHROPIC_MODEL, s.anthropic_model.clone()));
+    kv.push((ANALYST_MODEL, s.analyst_model.clone()));
+    kv.push((ANALYST_MODEL_MISSING, s.analyst_model_missing.then(|| "1".to_string())));
     let rows: Vec<_> = kv
         .into_iter()
         .filter_map(|(k, v)| v.map(|v| (settings::key.eq(k), settings::value.eq(v))))
@@ -674,6 +680,13 @@ mod tests {
         assert_eq!(back.provider, Provider::Anthropic);
         assert_eq!(back.api_key(Provider::OpenRouter).as_deref(), Some("sk-or-1"));
         assert_eq!(back.anthropic_model.as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(back.analyst_model, None);
+        s.set_analyst_model(Some("openai/gpt-5".into()));
+        s.analyst_model_missing = true;
+        save_settings(&mut c, &s).unwrap();
+        let back = load_settings(&mut c).unwrap();
+        assert_eq!(back.analyst_model.as_deref(), Some("openai/gpt-5"));
+        assert!(back.analyst_model_missing);
         s.set_key(Provider::OpenRouter, None);
         save_settings(&mut c, &s).unwrap();
         assert_eq!(load_settings(&mut c).unwrap().api_key(Provider::OpenRouter), None);

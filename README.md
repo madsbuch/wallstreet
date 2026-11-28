@@ -69,14 +69,29 @@ Android.
   rate of that date and compares units with the ledger. It proposes year-end prices
   for you to confirm. Registered prices are manual prices that say which statement
   they came from.
-  - **Settings page:** *Read with* picks **OpenRouter** (default, model
+  - **Settings → Statements:** *Read with* picks **OpenRouter** (default, model
     `anthropic/claude-opus-5.5`) or **Anthropic's API** directly (model
-    `claude-opus-5-5`), with a model override and one API key per service. That
-    page is the only place these are set: no environment variables.
-  - **Keys** are kept on the device in the app's database (mode 600) and never
-    given to the interface.
+    `claude-opus-5-5`), with a model override. The OpenRouter key is the
+    analyst's (Settings → Analyst); the Anthropic key is set here. The settings
+    are the only place these are set: no environment variables.
+  - **Keys** are kept on the device in the app's database (mode 600), checked
+    with their service when saved, and shown only by their last four characters.
   - **Try it read-only** with the app's own settings, from `src-tauri/`:
     `cargo run --example read_statement -- <file> "$HOME/Library/Application Support/dk.madsbuch.wallstreet"`.
+- **The analyst.** A chat beside the open screen (over it on a phone), opened
+  from the header. It runs on the OpenRouter model you pick under Settings →
+  Analyst, with your own key, and nothing is sent until you send a message. It
+  reads the ledger with SQL on a read-only connection that can't see the settings
+  or the chats, and reads each account's computed report. It can set prices,
+  classifications, symbols, depot types, rates and transfer costs when you ask,
+  each with an undo; overwriting or removing a value waits for your confirmation.
+  Chats are kept in the database, titled by the model, and can be renamed or
+  deleted.
+- **Settings** (gear at the far end of the header, ⌘, on macOS) have two
+  sections, Statements and Analyst, each at its own address
+  (`/settings/statements`), so a message saying something isn't set up links
+  straight to it. Changes apply as they are made; keys are saved explicitly
+  and checked.
 - **Foreign-currency settlement.** Amounts settled in EUR, USD and other currencies
   are converted at the **ECB euro reference rate of the trade date** (the closest
   earlier business day on weekends and holidays). The app fetches these rates by
@@ -106,6 +121,19 @@ requests.
   spec's named value: colours, account types, the quantity scale, the
   conformance case count, the retry policy, the development suffix.
 - Both run with `bun test`, as part of `bun run test` and CI.
+- **Shared parts** from
+  [madsbuch/spec-repo](https://github.com/madsbuch/spec-repo) are imported as
+  byte-identical copies at a recorded commit and tree, and cited by their own ids:
+  - **Keel** (`.spec/keel/`): type safety, the JSON boundary, the build and the
+    package age, enforced by `eslint.config.js`, `src/lib/schemas.ts`,
+    `bunfig.toml` and `#![deny(unsafe_code)]`.
+  - **Dial** (`.spec/dial/`): the settings: one entry, sections with addresses,
+    changes that apply at once.
+  - **Counsel** (`.spec/counsel/`): the analyst. Wallstreet's side of it is
+    `.spec/analyst.json` (`ANL-`).
+
+  Update one with `bun ../spec-repo/scripts/import.mjs <part>` from this
+  repository, with spec-repo checked out beside it.
 
 ## Persistence
 
@@ -165,7 +193,17 @@ src-tauri/src/
   ledger.rs            the app's data, worked on in memory
   db.rs, schema.rs     SQLite persistence through Diesel; migrations/ is the schema
   analysis.rs          ledger → model → per-year report
+  actions.rs           every change to the ledger, shared by the commands and the analyst, with undo
+  analyst.rs           the analyst: OpenRouter streaming, tools, instructions
+  sqlread.rs           the analyst's read-only SQL connection (hidden tables, row cap, timeout)
+  chats.rs             chats kept in the database
+  menu.rs              the macOS menu (Settings… ⌘,)
   lib.rs               Tauri commands
+src/
+  pages/               one file per address (generouted); src/router.ts is generated from them
+  screens/             the screens the pages show
+  components/Analyst.tsx  the analyst's chat panel
+  lib/schemas.ts       zod schemas for every command's answer (Keel's JSON boundary)
 src-tauri/tests/       Lean conformance test + synthetic Nordnet fixture
 src-tauri/examples/    demo_report: headless end-to-end run on the fixture
 src/                   React UI (Overview, Holdings, Ledger, Data, Settings)
@@ -182,6 +220,8 @@ bun install
 bun run app              # desktop dev window (tauri dev)
 bun run test             # spec checks, Lean model + proofs, all Rust tests incl. conformance
 bun run typecheck
+bun run lint             # the Keel rules: no casts, no `any`, JSON only through src/lib/schemas.ts
+bun run build            # typecheck + lint + bundle (what CI runs)
 ```
 
 ### Development vs. production data

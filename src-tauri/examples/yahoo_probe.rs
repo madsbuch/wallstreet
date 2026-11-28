@@ -7,6 +7,9 @@
 //! For each ISIN: the symbol picked, and the DKK price per unit at each year end
 //! since 2021 plus today, converted at the ECB reference rate of that day. Sends
 //! only the ISINs, the resulting symbols, currency codes and dates.
+// Spec: keel.TYP-5
+#![forbid(unsafe_code)]
+
 
 use std::collections::{BTreeMap, BTreeSet};
 

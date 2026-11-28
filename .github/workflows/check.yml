@@ -32,7 +32,8 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      - name: Typecheck and bundle the frontend
+      # Spec: keel.ENG-2
+      - name: Typecheck, lint and bundle the frontend
         run: bun run build
 
       # The financial model and its proofs. Building checks every theorem, and

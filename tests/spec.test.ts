@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { z } from "zod";
+import { parseJson } from "../src/lib/schemas";
 
 const ROOT = join(import.meta.dir, "..");
 const SPEC = join(ROOT, ".spec");
@@ -126,6 +127,16 @@ const Item = z.strictObject({
   shared: z
     .strictObject({ id: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/), logo: z.string().min(1).regex(/^[^/]/).optional() })
     .optional(),
+  // Only in a shared part's index.json: what a product must be like before the part is built.
+  groundwork: z
+    .array(
+      z.union([
+        z.string().min(1),
+        z.strictObject({ text: z.string().min(1), ways: z.array(z.string().min(1)).min(1).optional() }),
+      ]),
+    )
+    .min(1)
+    .optional(),
 });
 type Item = z.infer<typeof Item>;
 
@@ -153,7 +164,7 @@ const problems: string[] = [];
 for (const path of walk(SPEC, (p) => p.endsWith(".json"))) {
   let json: unknown;
   try {
-    json = JSON.parse(readFileSync(path, "utf8"));
+    json = parseJson(readFileSync(path, "utf8"));
   } catch (e) {
     problems.push(`${relative(ROOT, path)}: invalid JSON: ${String(e)}`);
     continue;

@@ -6,16 +6,26 @@
   "requirements": [
     {
       "id": "UI-1",
-      "text": "The app has five sections: Overview, Holdings, Ledger, Data and Settings.",
+      "text": "The main menu leads to four places: Overview, Holdings, Ledger and Data. The settings are reached by their own entry, apart from them.",
+      "related": [
+        "#dial.ENT-1",
+        "#dial.ENT-2"
+      ],
       "history": [
         {
           "version": 1,
           "text": "The app has four sections: Overview, Holdings, Ledger and Data.",
           "reason": "The user wants the reader configured only in the app, on a page of its own: no environment variables.",
           "date": "2026-11-27"
+        },
+        {
+          "version": 2,
+          "text": "The app has five sections: Overview, Holdings, Ledger, Data and Settings.",
+          "reason": "Settings follow Dial: one entry set apart from the app's own places.",
+          "date": "2026-11-28"
         }
       ],
-      "version": 2
+      "version": 3
     },
     {
       "id": "UI-2",
@@ -36,6 +46,30 @@
     {
       "id": "UI-6",
       "text": "On a computer the app uses the full width of its window."
+    },
+    {
+      "id": "UI-7",
+      "text": "Each place, each holding and each section of the settings has an address, so the app can open it from anywhere: from a message, a link or the analyst.",
+      "related": [
+        "#dial.SEC-9",
+        "#counsel.ACT-9"
+      ]
+    },
+    {
+      "id": "UI-8",
+      "text": "The settings have two sections, in this order: Statements, for the service and model that read statements, and Analyst, for the analyst's OpenRouter key and model.",
+      "related": [
+        "#dial.SEC-5",
+        "statements#STM-9",
+        "#counsel.SET-1"
+      ]
+    },
+    {
+      "id": "UI-9",
+      "text": "The analyst's chat opens from the header. On a computer it is a panel beside the open place, which makes room for it; on a narrow screen it covers the place until it is closed.",
+      "related": [
+        "analyst#ANL-1"
+      ]
     }
   ]
 }

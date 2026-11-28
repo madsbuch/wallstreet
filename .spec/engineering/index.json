@@ -6,7 +6,10 @@
   "requirements": [
     {
       "id": "ENG-1",
-      "text": "The app is a Tauri 2 app with a Rust backend and a React and TypeScript frontend; JavaScript tooling runs on Bun."
+      "text": "The app is a Tauri 2 app with a Rust backend and a React and TypeScript frontend; JavaScript tooling runs on Bun.",
+      "related": [
+        "#keel.ENG-1"
+      ]
     },
     {
       "id": "ENG-2",
@@ -25,7 +28,10 @@
     },
     {
       "id": "ENG-5",
-      "text": "CI typechecks and builds the frontend, builds the Lean model and its proofs, and runs every test, on every push; the conformance test can't be skipped there."
+      "text": "CI typechecks and builds the frontend, builds the Lean model and its proofs, and runs every test, on every push; the conformance test can't be skipped there.",
+      "related": [
+        "#keel.ENG-2"
+      ]
     },
     {
       "id": "ENG-6",
@@ -49,13 +55,17 @@
     },
     {
       "id": "ENG-10",
-      "text": "Constants in the code that the spec names as values are tested against the spec."
+      "text": "Constants in the code that the spec names as values are tested against the spec.",
+      "related": [
+        "#keel.ENG-3"
+      ]
     },
     {
       "id": "ENG-11",
       "text": "Persistence goes through the Diesel ORM to SQLite, compiled into the app; the schema is defined by migrations embedded in the app and run at start, and every change is written in one transaction.",
       "related": [
-        "#APP-3"
+        "#APP-3",
+        "#keel.ENG-1"
       ]
     },
     {

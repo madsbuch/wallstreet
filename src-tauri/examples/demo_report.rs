@@ -7,6 +7,9 @@
 //! Useful for working on the UI without the Tauri shell, and as an end-to-end smoke
 //! test of parsing, corporate actions, FX, classification and the model. It only
 //! writes to stdout: never to an app data directory.
+// Spec: keel.TYP-5
+#![forbid(unsafe_code)]
+
 
 use std::collections::BTreeMap;
 

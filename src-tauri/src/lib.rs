@@ -1,11 +1,22 @@
+// Spec: keel.TYP-5
+// The app crate denies unsafe code. The spec allows one exception (the Android
+// JNI entry point for background sync); the app has no background sync, and its
+// mobile entry point (`run` below) builds for Android without unsafe.
+#![deny(unsafe_code)]
+
 pub mod accounts;
+pub mod actions;
 pub mod analysis;
+pub mod analyst;
+pub mod chats;
 pub mod db;
 pub mod claude;
 pub mod ecb;
 pub mod events;
 pub mod fx;
 pub mod ledger;
+#[cfg(target_os = "macos")]
+mod menu;
 pub mod market;
 pub mod model;
 pub mod nasdaq;
@@ -17,6 +28,7 @@ pub mod rates;
 pub mod schema;
 pub mod reader;
 pub mod settings;
+pub mod sqlread;
 pub mod statements;
 pub mod yahoo;
 
@@ -25,25 +37,29 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request};
+use tauri::ipc::Channel;
 use tauri::{Manager, State};
 
+use actions::Action;
 use db::Table;
 use ledger::{now_unix, Classification, DepotKind, ImportRecord, Ledger, MergeStats};
 use positivliste::Positivliste;
 
-struct AppState {
+pub(crate) struct AppState {
     /// The working copy of the ledger; the database is its storage.
-    ledger: Mutex<Ledger>,
-    db: Mutex<diesel::sqlite::SqliteConnection>,
-    db_path: PathBuf,
-    settings: Mutex<settings::Settings>,
+    pub(crate) ledger: Mutex<Ledger>,
+    pub(crate) db: Mutex<diesel::sqlite::SqliteConnection>,
+    pub(crate) db_path: PathBuf,
+    pub(crate) settings: Mutex<settings::Settings>,
+    /// The analyst's answers being made.
+    pub(crate) analyst: analyst::Runtime,
 }
 
 impl AppState {
     /// Change the ledger: `f` works on a copy, the tables it touched are written in
     /// one transaction, and only then does the copy become the ledger.
     // Spec: ENG-11
-    fn update<T>(&self, tables: &[Table], f: impl FnOnce(&mut Ledger) -> Result<T, String>) -> Result<T, String> {
+    pub(crate) fn update<T>(&self, tables: &[Table], f: impl FnOnce(&mut Ledger) -> Result<T, String>) -> Result<T, String> {
         let mut ledger = self.ledger.lock().map_err(|e| e.to_string())?;
         let mut next = ledger.clone();
         let out = f(&mut next)?;
@@ -54,7 +70,7 @@ impl AppState {
     }
 
     /// Change the settings the same way.
-    fn update_settings(&self, f: impl FnOnce(&mut settings::Settings)) -> Result<(), String> {
+    pub(crate) fn update_settings(&self, f: impl FnOnce(&mut settings::Settings)) -> Result<(), String> {
         let mut current = self.settings.lock().map_err(|e| e.to_string())?;
         let mut next = current.clone();
         f(&mut next);
@@ -175,12 +191,15 @@ struct Status {
     market_updated_at: Option<u64>,
     /// The statement reader's settings; never the keys themselves.
     reader: settings::ReaderView,
+    /// The analyst's settings; never the key itself.
+    analyst: settings::AnalystView,
     data_path: String,
 }
 
 #[tauri::command]
 fn get_status(state: State<'_, AppState>) -> Result<Status, String> {
     let l = state.ledger.lock().map_err(|e| e.to_string())?;
+    let s = state.settings.lock().map_err(|e| e.to_string())?;
     Ok(Status {
         transaction_count: l.transactions.len(),
         accounts: accounts::accounts(&l),
@@ -188,7 +207,8 @@ fn get_status(state: State<'_, AppState>) -> Result<Status, String> {
         imports: l.imports.iter().rev().take(20).cloned().collect(),
         positivliste: l.positivliste.as_ref().map(PositivlisteSummary::from),
         market_updated_at: l.market_updated_at,
-        reader: state.settings.lock().map_err(|e| e.to_string())?.view(),
+        reader: s.view(),
+        analyst: s.analyst_view(),
         data_path: state.db_path.display().to_string(),
     })
 }
@@ -202,8 +222,8 @@ async fn get_report(account: String, state: State<'_, AppState>) -> Result<analy
 
 /// Make sure the reference rates the ledger (and `extra`) need are on the device.
 /// The ledger is not locked while fetching.
-async fn ensure_rates(
-    state: &State<'_, AppState>,
+pub(crate) async fn ensure_rates(
+    state: &AppState,
     extra: std::collections::BTreeSet<(String, i32)>,
 ) -> Result<rates::Fetched, String> {
     let missing = {
@@ -233,7 +253,7 @@ async fn fetch_fx_rates(state: State<'_, AppState>) -> Result<rates::Fetched, St
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PriceUpdate {
+pub(crate) struct PriceUpdate {
     instruments: usize,
     prices: usize,
     failures: Vec<market::Failure>,
@@ -245,6 +265,11 @@ struct PriceUpdate {
 // Spec: PRC-1, PRC-4, PRC-7, APP-4
 #[tauri::command]
 async fn update_market_prices(state: State<'_, AppState>) -> Result<PriceUpdate, String> {
+    market_update(&state).await
+}
+
+/// What "Update prices" does, for the screens and the analyst alike.
+pub(crate) async fn market_update(state: &AppState) -> Result<PriceUpdate, String> {
     let (needs, known) = {
         let l = state.ledger.lock().map_err(|e| e.to_string())?;
         (market::needs(&l), l.symbols.clone())
@@ -252,7 +277,7 @@ async fn update_market_prices(state: State<'_, AppState>) -> Result<PriceUpdate,
     let client = yahoo::Client::new()?;
     let fetched = market::fetch(&client, &needs, &known, ledger::current_year(), market::now()).await;
     let mut failures = fetched.failures.clone();
-    if let Err(e) = ensure_rates(&state, fetched.currency_years()).await {
+    if let Err(e) = ensure_rates(state, fetched.currency_years()).await {
         failures.push(market::Failure { isin: String::new(), name: "Exchange rates".into(), reason: e });
     }
     state.update(&[Table::Symbols, Table::MarketPrices], |l| {
@@ -275,23 +300,19 @@ async fn update_market_prices(state: State<'_, AppState>) -> Result<PriceUpdate,
     })
 }
 
+/// Run one of the screens' changes, through the same code the analyst uses.
+// Spec: counsel.ACT-2
+fn change(state: &AppState, action: Action) -> Result<(), String> {
+    let action = action.normalized()?;
+    state.update(action.tables(), |l| action.apply(l))
+}
+
 /// Set (or clear, with `None`) the Yahoo symbol for an ISIN. Market prices for it
 /// are dropped, so the next update fetches them for the new symbol.
 // Spec: PRC-4
 #[tauri::command]
 fn set_symbol(isin: String, symbol: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(&[Table::Symbols, Table::MarketPrices], |l| {
-        l.market_prices.remove(&isin);
-        match symbol.map(|s| s.trim().to_uppercase()).filter(|s| !s.is_empty()) {
-            Some(s) => {
-                l.symbols.insert(isin, ledger::SymbolInfo { symbol: s, manual: true, exchange: String::new(), currency: String::new(), name: String::new() });
-            }
-            None => {
-                l.symbols.remove(&isin);
-            }
-        }
-        Ok(())
-    })
+    change(&state, Action::SetSymbol { isin, symbol })
 }
 
 // Spec: ACC-6
@@ -319,13 +340,7 @@ async fn read_statement(request: Request<'_>, state: State<'_, AppState>) -> Res
     let (file_name, bytes) = file_from_request(&request)?;
     let reader_settings = {
         let s = state.settings.lock().map_err(|e| e.to_string())?;
-        settings::Settings {
-            provider: s.provider,
-            openrouter_api_key: s.api_key(settings::Provider::OpenRouter),
-            anthropic_api_key: s.api_key(settings::Provider::Anthropic),
-            openrouter_model: s.openrouter_model.clone(),
-            anthropic_model: s.anthropic_model.clone(),
-        }
+        s.clone()
     };
     let reading = reader::read(&reader_settings, &file_name, &bytes).await?;
     // Exchange rates for the statement's date, for values not in DKK.
@@ -355,13 +370,7 @@ fn register_statement_prices(confirmed: Vec<statements::Confirmed>, state: State
 
 #[tauri::command]
 fn set_depot_label(depot: String, label: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(&[Table::Depots], |l| {
-        match label.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-            Some(s) => l.depot_labels.insert(depot, s),
-            None => l.depot_labels.remove(&depot),
-        };
-        Ok(())
-    })
+    change(&state, Action::SetDepotLabel { depot, label })
 }
 
 /// All transactions (every depot, including cancelled ones), newest first.
@@ -376,86 +385,115 @@ fn list_transactions(state: State<'_, AppState>) -> Result<Vec<nordnet::Transact
 // Spec: ACC-1
 #[tauri::command]
 fn set_depot_kind(depot: String, kind: DepotKind, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(&[Table::Depots], |l| {
-        if kind == DepotKind::default() {
-            l.depot_kinds.remove(&depot);
-        } else {
-            l.depot_kinds.insert(depot, kind);
-        }
-        Ok(())
-    })
+    change(&state, Action::SetDepotKind { depot, kind })
 }
 
 /// `rate` is micro-DKK per unit of `currency`; `None` clears it.
 // Spec: FX-1
 #[tauri::command]
 fn set_fx_rate(currency: String, year: i32, rate: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
-    let currency = currency.to_uppercase();
-    state.update(&[Table::ManualFx], |l| {
-        let m = l.fx_rates.entry(currency.clone()).or_default();
-        match rate {
-            Some(r) if r > 0 => {
-                m.insert(year, r);
-            }
-            _ => {
-                m.remove(&year);
-                if m.is_empty() {
-                    l.fx_rates.remove(&currency);
-                }
-            }
-        }
-        Ok(())
-    })
+    change(&state, Action::SetFxRate { currency, year, rate })
 }
 
 /// Acquisition cost in øre for a transfer in that has no cost in the export.
 // Spec: CA-7
 #[tauri::command]
 fn set_transfer_cost(key: String, cost: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(&[Table::TransferCosts], |l| {
-        match cost {
-            Some(c) => l.transfer_costs.insert(key, c),
-            None => l.transfer_costs.remove(&key),
-        };
-        Ok(())
-    })
+    change(&state, Action::SetTransferCost { key, cost })
 }
 
 // Spec: MOD-3
 #[tauri::command]
 fn set_classification(isin: String, classification: Option<Classification>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(&[Table::Overrides], |l| {
-        match classification {
-            Some(c) => l.overrides.insert(isin, c),
-            None => l.overrides.remove(&isin),
-        };
-        Ok(())
-    })
+    change(&state, Action::SetClassification { isin, classification })
 }
 
 /// `price` is in øre per whole unit; `None` clears it.
 // Spec: PRC-9
 #[tauri::command]
 fn set_price(isin: String, year: i32, price: Option<i64>, state: State<'_, AppState>) -> Result<(), String> {
-    state.update(&[Table::ManualPrices], |l| {
-        // A price typed by hand no longer comes from a statement.
-        if let Some(m) = l.price_notes.get_mut(&isin) {
-            m.remove(&year);
-        }
-        let m = l.prices.entry(isin.clone()).or_default();
-        match price {
-            Some(p) => {
-                m.insert(year, p);
-            }
-            None => {
-                m.remove(&year);
-                if m.is_empty() {
-                    l.prices.remove(&isin);
-                }
-            }
-        }
-        Ok(())
-    })
+    change(&state, Action::SetPrice { isin, year, price })
+}
+
+/// Check a saved key with its service.
+// Spec: counsel.SET-2, dial.CHG-3
+#[tauri::command]
+async fn check_api_key(provider: settings::Provider, state: State<'_, AppState>) -> Result<analyst::KeyCheck, String> {
+    analyst::check_key(&state, provider).await
+}
+
+/// Choose the analyst's model (`None` clears the choice).
+#[tauri::command]
+fn set_analyst_model(model: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
+    state.update_settings(|s| s.set_analyst_model(model))
+}
+
+// Spec: counsel.SET-3, counsel.SET-6
+#[tauri::command]
+async fn analyst_models(state: State<'_, AppState>) -> Result<Vec<analyst::ModelInfo>, String> {
+    analyst::models(&state).await
+}
+
+#[tauri::command]
+fn analyst_chats(state: State<'_, AppState>) -> Result<Vec<chats::ChatSummary>, String> {
+    let mut c = state.db.lock().map_err(|e| e.to_string())?;
+    chats::list(&mut c)
+}
+
+// Spec: counsel.CHT-3
+#[tauri::command]
+fn analyst_chat(id: String, state: State<'_, AppState>) -> Result<chats::Chat, String> {
+    let mut c = state.db.lock().map_err(|e| e.to_string())?;
+    chats::load(&mut c, &id)
+}
+
+#[tauri::command]
+fn analyst_rename(id: String, title: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut c = state.db.lock().map_err(|e| e.to_string())?;
+    chats::rename(&mut c, &id, &title)
+}
+
+/// Delete a chat; the interface asks the user first.
+// Spec: counsel.CHT-4
+#[tauri::command]
+fn analyst_delete(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.analyst.stop(&id);
+    let mut c = state.db.lock().map_err(|e| e.to_string())?;
+    chats::delete(&mut c, &id)
+}
+
+/// Send a message to the analyst; the answer streams through `on_event`.
+// Spec: ANL-1
+#[tauri::command]
+async fn analyst_send(
+    chat_id: Option<String>,
+    text: String,
+    context: analyst::SendContext,
+    on_event: Channel<analyst::AnalystEvent>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let emit = move |e: analyst::AnalystEvent| {
+        let _ = on_event.send(e);
+    };
+    analyst::send(&state, chat_id, text, context, &emit).await
+}
+
+// Spec: counsel.AGT-2
+#[tauri::command]
+fn analyst_stop(chat_id: String, state: State<'_, AppState>) {
+    state.analyst.stop(&chat_id);
+}
+
+// Spec: counsel.ACT-7
+#[tauri::command]
+fn analyst_undo(change_id: i64, state: State<'_, AppState>) -> Result<analyst::UndoResult, String> {
+    analyst::undo(&state, change_id)
+}
+
+// Spec: counsel.ACT-6
+#[tauri::command]
+fn analyst_confirm(change_id: i64, accept: bool, state: State<'_, AppState>) -> Result<(), String> {
+    analyst::confirm(&state, change_id, accept)
 }
 
 // Spec: LED-5
@@ -507,7 +545,10 @@ pub fn run() {
                 db: Mutex::new(conn),
                 db_path,
                 settings: Mutex::new(settings),
+                analyst: analyst::Runtime::default(),
             });
+            #[cfg(target_os = "macos")]
+            menu::install(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -530,6 +571,17 @@ pub fn run() {
             register_statement_prices,
             set_symbol,
             clear_transactions,
+            check_api_key,
+            set_analyst_model,
+            analyst_models,
+            analyst_chats,
+            analyst_chat,
+            analyst_rename,
+            analyst_delete,
+            analyst_send,
+            analyst_stop,
+            analyst_undo,
+            analyst_confirm,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

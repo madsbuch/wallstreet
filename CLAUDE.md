@@ -25,7 +25,8 @@ before editing the spec).
   (realisation), `LAG-` (lager), `RET-` (return), `PRC-` (market prices),
   `UI-` (screens), `OVR-` (overview), `HLD-` (holdings), `LDG-` (ledger view),
   `DAT-` (data), `BRD-` (identity), `ENG-` (engineering), `DEV-` (development
-  builds), `STM-` (statements read by a language model via OpenRouter or Anthropic). Stories use `US-`. Requirements keep their id when moved.
+  builds), `STM-` (statements read by a language model via OpenRouter or Anthropic),
+  `ANL-` (the analyst, Wallstreet's use of Counsel). Stories use `US-`. Requirements keep their id when moved.
 - The spec never names code; code names the spec. Code or a test that exists
   to meet a requirement carries `// Spec: REA-1` (ids only) on its own line, in
   the language's comment syntax (`-- Spec:` in Lean, `# Spec:` in YAML,
@@ -38,9 +39,37 @@ before editing the spec).
 - `tests/spec.test.ts` (part of `bun test`, and of `bun run test`) checks the
   spec: schema, unique ids, references, named values, histories, imported
   shared parts, and that every `Spec:` citation names a requirement that holds.
-- No shared parts are imported. madsbuch/spec-repo's Keel doesn't fit as it
-  stands: it requires SQLite and drizzle (`keel.ENG-1`), and Wallstreet keeps
-  its ledger as one JSON file.
+- Three shared parts are imported from madsbuch/spec-repo, each in its own
+  folder (`.spec/keel`, `.spec/dial`, `.spec/counsel`) and recorded under
+  `imports` in `.spec/index.json`. The copies are byte-identical: never edit
+  them. To update one, check spec-repo out beside this repository at the commit
+  wanted and run `bun ../spec-repo/scripts/import.mjs <part>` (it also prints
+  the part's groundwork). Cite their ids as `keel.ENG-2`, `dial.SEC-9`,
+  `counsel.ACT-6`. Wallstreet's own values for a part go in the import's
+  `values` (Counsel's profession is "analyst").
+- Keel, type safety and the JSON boundary:
+  - No `as` casts (only `as const`), no `!`, no `any`, no `@ts-*` comments;
+    `eslint-disable` only for `react-hooks/exhaustive-deps`. The Rust app crate
+    denies `unsafe`; the examples and tests forbid it.
+  - `JSON.parse` only in `src/lib/schemas.ts` (`parseJson`); every Tauri
+    command's answer is parsed by its zod schema there, and the frontend's
+    types are inferred from those schemas. Never `invoke<T>`. A language
+    model's answer degrades instead of failing (`reader.rs`).
+  - `bun run build` typechecks, lints (`eslint.config.js`) and bundles;
+    packages install only 14 days after release (`bunfig.toml`).
+  - Open: `keel.ENG-1` says the frontend queries SQLite through drizzle, which
+    contradicts `ENG-11` (Diesel in Rust). It is neither met nor waived; don't
+    waive it without the owner's reason.
+- Dial, the settings: places have addresses (generouted, typed routes: each
+  file in `src/pages/` is a route, and `src/router.ts` is generated from them,
+  so link with its `Link`/`useNavigate`). The settings are `/settings/<section>`
+  with the sections in `src/screens/Settings.tsx` (`SECTIONS`); a new section
+  is a new file in `src/pages/settings/` and a new `UI-8` version.
+- Counsel, the analyst: its actions are the same functions the commands call,
+  so a change from the analyst gets the same checks; a new command that changes
+  data needs an analyst action too (`counsel.ACT-3`), and one that overwrites or
+  removes data is a proposal the user confirms (`ANL-4`). Its SQL runs on a
+  second, read-only connection that can't see the hidden tables (`ANL-5`).
 
 ## The financial model
 
@@ -59,7 +88,13 @@ before editing the spec).
   `schema.rs` change; never edit a migration that has shipped. The round-trip test
   in `db.rs` must keep passing.
 - Commands change data through `AppState::update(&[Table::…], …)`, naming every
-  table they touch; settings through `update_settings`.
+  table they touch; settings through `update_settings`. The ledger changes the
+  screens and the analyst make are `Action`s (`actions.rs`), each knowing what it
+  overwrites and how to undo itself.
+- The analyst's chats (`chats`, `chat_messages`, `chat_items`,
+  `analyst_changes`) aren't part of the ledger: `chats.rs` writes them directly,
+  row by row, as an answer streams. They are hidden from the analyst's SQL, as are
+  the settings (`sqlread.rs`).
 
 ## Checks
 

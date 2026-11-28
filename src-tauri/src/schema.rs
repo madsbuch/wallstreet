@@ -136,3 +136,44 @@ diesel::table! {
         value -> Text,
     }
 }
+
+diesel::table! {
+    chats (id) {
+        id -> Text,
+        title -> Nullable<Text>,
+        created_at -> BigInt,
+        updated_at -> BigInt,
+    }
+}
+
+diesel::table! {
+    chat_messages (id) {
+        id -> Integer,
+        chat_id -> Text,
+        body -> Text,
+        model -> Nullable<Text>,
+        created_at -> BigInt,
+    }
+}
+
+diesel::table! {
+    chat_items (id) {
+        id -> Integer,
+        chat_id -> Text,
+        body -> Text,
+        created_at -> BigInt,
+    }
+}
+
+diesel::table! {
+    analyst_changes (id) {
+        id -> Integer,
+        chat_id -> Text,
+        item_id -> Nullable<BigInt>,
+        action -> Text,
+        before -> Text,
+        after -> Nullable<Text>,
+        state -> Text,
+        created_at -> BigInt,
+    }
+}

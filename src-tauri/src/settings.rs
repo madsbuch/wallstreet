@@ -42,6 +42,11 @@ pub struct Settings {
     /// Model override per service; `None` uses the service's default.
     pub openrouter_model: Option<String>,
     pub anthropic_model: Option<String>,
+    /// The model the analyst runs on, chosen from OpenRouter's list; no default.
+    pub analyst_model: Option<String>,
+    /// OpenRouter no longer offers the analyst's model (found by a models fetch or a
+    /// failed answer); cleared when a model is chosen.
+    pub analyst_model_missing: bool,
 }
 
 /// What the interface may know about the settings: never the keys.
@@ -54,8 +59,36 @@ pub struct ReaderView {
     pub model_override: Option<String>,
     pub openrouter_key_set: bool,
     pub anthropic_key_set: bool,
+    /// The last four characters of each saved key, the only part ever shown.
+    pub openrouter_key_tail: Option<String>,
+    pub anthropic_key_tail: Option<String>,
     /// A key is set for the chosen service, so statements can be read.
     pub ready: bool,
+}
+
+/// What the analyst still needs before it can answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Missing {
+    Key,
+    Model,
+}
+
+/// The analyst's settings as the interface may see them.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalystView {
+    pub model: Option<String>,
+    pub key_tail: Option<String>,
+    pub model_missing: bool,
+    pub missing: Option<Missing>,
+}
+
+/// The last four characters of a key.
+// Spec: STM-3
+pub fn tail(key: &str) -> String {
+    let chars: Vec<char> = key.chars().collect();
+    chars[chars.len().saturating_sub(4)..].iter().collect()
 }
 
 impl Settings {
@@ -112,7 +145,32 @@ impl Settings {
             model_override: self.model_override(),
             openrouter_key_set: self.api_key(Provider::OpenRouter).is_some(),
             anthropic_key_set: self.api_key(Provider::Anthropic).is_some(),
+            openrouter_key_tail: self.api_key(Provider::OpenRouter).map(|k| tail(&k)),
+            anthropic_key_tail: self.api_key(Provider::Anthropic).map(|k| tail(&k)),
             ready: self.api_key(self.provider).is_some(),
+        }
+    }
+
+    /// Choose the analyst's model; a new choice clears the "no longer offered" flag.
+    pub fn set_analyst_model(&mut self, model: Option<String>) {
+        self.analyst_model = model.map(|m| m.trim().to_string()).filter(|m| !m.is_empty());
+        self.analyst_model_missing = false;
+    }
+
+    // Spec: counsel.AGT-1, counsel.SET-5
+    pub fn analyst_view(&self) -> AnalystView {
+        let key = self.api_key(Provider::OpenRouter);
+        AnalystView {
+            model: self.analyst_model.clone(),
+            key_tail: key.as_deref().map(tail),
+            model_missing: self.analyst_model_missing && self.analyst_model.is_some(),
+            missing: if key.is_none() {
+                Some(Missing::Key)
+            } else if self.analyst_model.is_none() {
+                Some(Missing::Model)
+            } else {
+                None
+            },
         }
     }
 }
@@ -144,5 +202,23 @@ mod tests {
         let json = serde_json::to_string(&s.view()).unwrap();
         assert!(!json.contains("sk-or-secret"));
         assert!(s.view().openrouter_key_set);
+        assert_eq!(s.view().openrouter_key_tail.as_deref(), Some("cret"));
+        assert!(!serde_json::to_string(&s.analyst_view()).unwrap().contains("sk-or-secret"));
+    }
+
+    // Spec: counsel.AGT-1, counsel.SET-5
+    #[test]
+    fn the_analyst_says_what_is_missing() {
+        let mut s = Settings::default();
+        assert_eq!(s.analyst_view().missing, Some(Missing::Key));
+        s.set_key(Provider::OpenRouter, Some("sk-or-1234".into()));
+        assert_eq!(s.analyst_view().missing, Some(Missing::Model));
+        s.set_analyst_model(Some("openai/gpt-5".into()));
+        assert_eq!(s.analyst_view().missing, None);
+        s.analyst_model_missing = true;
+        assert!(s.analyst_view().model_missing);
+        s.set_analyst_model(Some("anthropic/claude-opus-5.5".into()));
+        assert!(!s.analyst_view().model_missing);
+        assert_eq!(tail("ab"), "ab");
     }
 }

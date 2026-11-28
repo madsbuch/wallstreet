@@ -1,0 +1,76 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Analyst",
+  "summary": "An analyst in the app (Counsel) that reads the ledger and its figures, explains them and makes changes when asked.",
+  "order": 4.6,
+  "description": "The analyst is Wallstreet's agent, made after the shared part Counsel: its profession is analyst, and its data is the ledger, the figures the app computes from it, and what the user has set.",
+  "stories": [
+    {
+      "id": "US-6",
+      "as": "an investor looking at a year's figures",
+      "want": "to ask why a figure is what it is, and have missing data filled in",
+      "soThat": "I understand my returns without tracing them by hand",
+      "requirements": [
+        "#ANL-1",
+        "#ANL-2",
+        "#ANL-3"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "ANL-1",
+      "text": "The app has an analyst, an agent made after Counsel, whose profession is analyst.",
+      "related": [
+        "#counsel.IDN-1",
+        "screens#UI-9"
+      ]
+    },
+    {
+      "id": "ANL-2",
+      "text": "The analyst reads each account's report, the figures per year and per holding that Overview and Holdings show, through a read tool, since the app computes them rather than storing them.",
+      "related": [
+        "#counsel.DAT-7",
+        "tax#MOD-1"
+      ]
+    },
+    {
+      "id": "ANL-3",
+      "text": "The analyst's actions are the changes the screens make to year-end prices, classifications, symbols, the type and name of a depot, exchange rates and transfer costs; updating market prices and exchange rates; and opening a place or a holding. It can't import files, clear the ledger or change the settings.",
+      "related": [
+        "#counsel.ACT-3",
+        "#counsel.ACT-9"
+      ]
+    },
+    {
+      "id": "ANL-4",
+      "text": "Setting a value where one is set already, or removing one, overwrites data, so the analyst proposes it and it happens only once the user confirms.",
+      "related": [
+        "#counsel.ACT-6"
+      ]
+    },
+    {
+      "id": "ANL-5",
+      "text": "The settings and the database's own bookkeeping are hidden from the analyst.",
+      "related": [
+        "#counsel.DAT-6",
+        "#STM-3"
+      ]
+    },
+    {
+      "id": "ANL-6",
+      "text": "The analyst is told that amounts are whole øre and quantities whole millionths of a unit, and gives them to the user in kroner and units.",
+      "related": [
+        "tax#MOD-1",
+        "#counsel.DAT-5"
+      ]
+    },
+    {
+      "id": "ANL-7",
+      "text": "The analyst explains which tax regime an amount falls under; like the app, it computes no tax.",
+      "related": [
+        "#APP-5"
+      ]
+    }
+  ]
+}

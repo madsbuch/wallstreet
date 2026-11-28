@@ -1,0 +1,6 @@
+[install]
+# Spec: keel.ENG-3
+# Only packages published at least `keel.deps-minimum-age` (14 days) ago,
+# transitive ones included: a compromised release is usually caught and pulled
+# within days.
+minimumReleaseAge = 1209600

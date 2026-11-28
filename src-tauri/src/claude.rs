@@ -12,7 +12,7 @@ use crate::reader::{self, FileKind, Reading};
 /// The default model on Anthropic's API (spec value `statements.anthropic-model`).
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
 const API_URL: &str = "https://api.anthropic.com/v1/messages";
-const API_VERSION: &str = "2026-10-21";
+pub const API_VERSION: &str = "2026-10-21";
 /// Server-side refusal fallback (`fallbacks: "default"`).
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 

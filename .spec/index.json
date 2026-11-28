@@ -80,11 +80,13 @@
     },
     {
       "id": "APP-4",
-      "text": "The app makes no network requests other than fetching market prices and exchange rates, and sending a statement the user drops to the service chosen for reading statements.",
+      "text": "The app makes no network requests other than fetching market prices and exchange rates, sending a statement the user drops to the service chosen for reading statements, checking an API key when it is saved, and what the analyst sends to OpenRouter.",
       "related": [
         "#FX-10",
         "#PRC-6",
-        "statements#STM-2"
+        "statements#STM-2",
+        "analyst#ANL-1",
+        "#dial.CHG-3"
       ],
       "history": [
         {
@@ -104,13 +106,55 @@
           "text": "The app makes no network requests other than fetching market prices and exchange rates, and sending a statement the user drops to Anthropic's API to be read.",
           "reason": "The user chose OpenRouter as the service that reads statements, as a setting in the app, with Anthropic's API kept as the alternative.",
           "date": "2026-11-27"
+        },
+        {
+          "version": 4,
+          "text": "The app makes no network requests other than fetching market prices and exchange rates, and sending a statement the user drops to the service chosen for reading statements.",
+          "reason": "The analyst (Counsel) talks to OpenRouter, and keys are checked when they are saved (dial.CHG-3).",
+          "date": "2026-11-28"
         }
       ],
-      "version": 4
+      "version": 5
     },
     {
       "id": "APP-5",
       "text": "The app shows which tax regime each amount falls under; it computes no tax."
+    }
+  ],
+  "imports": [
+    {
+      "id": "keel",
+      "at": "keel",
+      "from": "madsbuch/spec-repo",
+      "commit": "8692514d3167318800c1842ed0f300a3c90daab4",
+      "tree": "3bf87eec1a1b970ebfe23588af8cc242b609af3b",
+      "order": 10
+    },
+    {
+      "id": "dial",
+      "at": "dial",
+      "from": "madsbuch/spec-repo",
+      "commit": "8692514d3167318800c1842ed0f300a3c90daab4",
+      "tree": "7f205f468e7a3253dade08faa00f4c9732e7308c"
+    },
+    {
+      "id": "counsel",
+      "at": "counsel",
+      "from": "madsbuch/spec-repo",
+      "commit": "8692514d3167318800c1842ed0f300a3c90daab4",
+      "tree": "e038f90dffdd06fa28e3983269e648ac64293a0b",
+      "values": [
+        {
+          "id": "counsel.profession",
+          "value": "analyst",
+          "reason": "Wallstreet's agent reads the ledger and explains where its returns come from, as an analyst would."
+        },
+        {
+          "id": "counsel.purpose",
+          "value": "Shows which Danish tax regime each krone of return on the user's Nordnet investments falls under, and helps keep the ledger, prices and accounts complete.",
+          "reason": "What Wallstreet is for (APP-1), as the agent is told it."
+        }
+      ]
     }
   ]
 }

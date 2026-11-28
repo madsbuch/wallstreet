@@ -10,6 +10,7 @@ import {
   type PriceUpdate,
   type Report,
 } from "../api";
+import { ClassificationSchema } from "../lib/schemas";
 import { dkk, dkkExact, dkkSigned, formatDate, oreToInput, parseKroner, percent, qty, signClass } from "../format";
 
 const CLASS_LABEL: Record<Classification, string> = {
@@ -27,21 +28,35 @@ const SHORT_CLASS: Record<Classification, { label: string; tone: string }> = {
   lagerKapital: { label: "Lager · K", tone: "kapital" },
 };
 
+function isOpen(i: InstrumentReport): boolean {
+  const last = i.years[i.years.length - 1];
+  return last != null && last.qty !== 0;
+}
+
 // Spec: HLD-1, HLD-6, HLD-7
 export function Holdings({
   report,
   marketUpdatedAt,
   onChanged,
+  openIsin,
+  onOpen,
 }: {
   report: Report;
   marketUpdatedAt: number | null;
   onChanged: () => void;
+  /** The holding opened by the address (`/holdings/<ISIN>`), if any. */
+  openIsin: string | null;
+  onOpen: (isin: string | null) => void;
 }) {
   const [showClosed, setShowClosed] = useState(false);
+  // A closed holding opened by its address is shown, with the other closed ones.
+  const openedClosed = report.instruments.some((i) => i.isin === openIsin && !isOpen(i));
+  useEffect(() => {
+    if (openedClosed) setShowClosed(true);
+  }, [openedClosed]);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [update, setUpdate] = useState<PriceUpdate | null>(null);
-  const [openIsin, setOpenIsin] = useState<string | null>(null);
 
   const updatePrices = async () => {
     setUpdating(true);
@@ -55,10 +70,6 @@ export function Holdings({
     setUpdating(false);
   };
 
-  const isOpen = (i: InstrumentReport) => {
-    const last = i.years[i.years.length - 1];
-    return last != null && last.qty !== 0;
-  };
   const list = report.instruments
     .filter((i) => showClosed || isOpen(i))
     .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || a.name.localeCompare(b.name));
@@ -116,7 +127,7 @@ export function Holdings({
           list={list}
           currentYear={report.currentYear}
           openIsin={openIsin}
-          onToggle={(isin) => setOpenIsin(openIsin === isin ? null : isin)}
+          onToggle={(isin) => onOpen(openIsin === isin ? null : isin)}
           detail={(i) => (
             <InstrumentCard
               inst={i}
@@ -182,7 +193,7 @@ function InstrumentCard({
           <span>Tax treatment</span>
           <select
             value={inst.classificationSource === "override" ? inst.classification : ""}
-            onChange={(e) => onClassify(e.target.value === "" ? null : (e.target.value as Classification))}
+            onChange={(e) => onClassify(e.target.value === "" ? null : ClassificationSchema.parse(e.target.value))}
           >
             <option value="">Automatic: {autoLabel}</option>
             {SELECTABLE.map((c) => (
@@ -488,7 +499,7 @@ function PriceInput({
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       aria-label={label}
     />
   );

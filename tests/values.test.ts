@@ -4,11 +4,15 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
+import { parseJson } from "../src/lib/schemas";
 
 const ROOT = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
-type SpecValue = { id: string; value: unknown; dark?: string };
+const SpecValueSchema = z.object({ id: z.string(), value: z.unknown(), dark: z.string().optional() });
+type SpecValue = z.infer<typeof SpecValueSchema>;
+const SpecItemSchema = z.object({ values: z.array(SpecValueSchema).optional() });
 
 function specFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -20,7 +24,7 @@ function specFiles(dir: string): string[] {
 
 const values = new Map<string, SpecValue>();
 for (const path of specFiles(join(ROOT, ".spec"))) {
-  const item = JSON.parse(readFileSync(path, "utf8")) as { values?: SpecValue[] };
+  const item = SpecItemSchema.parse(parseJson(readFileSync(path, "utf8")));
   for (const v of item.values ?? []) values.set(v.id, v);
 }
 
@@ -29,6 +33,8 @@ function value(id: string): SpecValue {
   if (!v) throw new Error(`The spec has no value ${id}`);
   return v;
 }
+
+const numberValue = (id: string) => z.number().parse(value(id).value);
 
 /** The CSS custom properties in a block of styles.css, lowercased. */
 function cssTokens(block: string): Map<string, string> {
@@ -80,26 +86,26 @@ describe("constants follow the spec's named values", () => {
     const api = read("src/api.ts");
     const block = api.slice(api.indexOf("DEPOT_KIND_LABEL"), api.indexOf("};", api.indexOf("DEPOT_KIND_LABEL")));
     const labels = [...block.matchAll(/:\s*"([^"]+)"/g)].map((m) => m[1]);
-    expect(labels).toEqual(value("account.types").value as string[]);
+    expect(labels).toEqual(z.array(z.string()).parse(value("account.types").value));
   });
 
   // Spec: MOD-1
   test("quantity scale in the Lean model and its Rust port", () => {
-    const scale = value("model.qty-scale").value;
-    expect(intConst(read("src-tauri/src/model.rs"), /pub const QTY_SCALE: i128 = ([\d_]+);/)).toBe(scale as number);
-    expect(intConst(read("lean/Wallstreet/Model.lean"), /def qtyScale : Int := (\d+)/)).toBe(scale as number);
+    const scale = numberValue("model.qty-scale");
+    expect(intConst(read("src-tauri/src/model.rs"), /pub const QTY_SCALE: i128 = ([\d_]+);/)).toBe(scale);
+    expect(intConst(read("lean/Wallstreet/Model.lean"), /def qtyScale : Int := (\d+)/)).toBe(scale);
   });
 
   // Spec: ENG-4
   test("conformance cases", () => {
     const cases = intConst(read("src-tauri/tests/lean_conformance.rs"), /const DEFAULT_CASES: u64 = ([\d_]+);/);
-    expect(cases).toBe(value("conformance.cases").value as number);
+    expect(cases).toBe(numberValue("conformance.cases"));
   });
 
   // Spec: PRC-12
   test("Yahoo retry policy", () => {
     const yahoo = read("src-tauri/src/yahoo.rs");
-    expect(intConst(yahoo, /pub const RETRIES: u64 = (\d+);/)).toBe(value("prices.retries").value as number);
+    expect(intConst(yahoo, /pub const RETRIES: u64 = (\d+);/)).toBe(numberValue("prices.retries"));
     const pause = String(value("prices.retry-pause").value);
     expect(`${intConst(yahoo, /pub const RETRY_PAUSE_MS: u64 = ([\d_]+);/)}ms`).toBe(pause);
   });
@@ -115,9 +121,30 @@ describe("constants follow the spec's named values", () => {
   // Spec: DEV-1, DEV-4
   test("development identity", () => {
     const suffix = String(value("dev.identifier-suffix").value);
-    const prod = JSON.parse(read("src-tauri/tauri.conf.json"));
-    const dev = JSON.parse(read("src-tauri/tauri.dev.conf.json"));
+    const Conf = z.object({ identifier: z.string() });
+    const prod = Conf.extend({
+      bundle: z.object({ android: z.object({ debugApplicationIdSuffix: z.string() }) }),
+    }).parse(parseJson(read("src-tauri/tauri.conf.json")));
+    const dev = Conf.parse(parseJson(read("src-tauri/tauri.dev.conf.json")));
     expect(dev.identifier).toBe(`${prod.identifier}${suffix}`);
     expect(prod.bundle.android.debugApplicationIdSuffix).toBe(suffix);
+  });
+
+  // Spec: counsel.AGT-3, counsel.DAT-3
+  test("the analyst's limits", () => {
+    const analyst = read("src-tauri/src/analyst.rs");
+    expect(intConst(analyst, /pub const MAX_STEPS: usize = (\d+);/)).toBe(numberValue("counsel.max-steps"));
+    expect(intConst(analyst, /pub const QUERY_ROWS: usize = (\d+);/)).toBe(numberValue("counsel.query-rows"));
+    const timeout = String(value("counsel.query-timeout").value).match(/^(\d+)s$/);
+    if (!timeout?.[1]) throw new Error("counsel.query-timeout is not a number of seconds");
+    expect(intConst(analyst, /pub const QUERY_TIMEOUT_MS: u64 = ([\d_]+);/)).toBe(Number(timeout[1]) * 1000);
+  });
+
+  // Spec: keel.ENG-3
+  test("packages wait the minimum release age", () => {
+    const age = String(value("keel.deps-minimum-age").value).match(/^(\d+)d$/);
+    if (!age?.[1]) throw new Error("keel.deps-minimum-age is not a number of days");
+    const seconds = intConst(read("bunfig.toml"), /^minimumReleaseAge = (\d+)$/m);
+    expect(seconds).toBe(Number(age[1]) * 24 * 60 * 60);
   });
 });

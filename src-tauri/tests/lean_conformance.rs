@@ -8,6 +8,9 @@
 //!
 //! If the Lean binary is missing, the test is skipped with a notice, unless
 //! `WALLSTREET_REQUIRE_LEAN=1` is set (as in `bun run test`), in which case it fails.
+// Spec: keel.TYP-5
+#![forbid(unsafe_code)]
+
 
 use std::collections::HashMap;
 use std::io::Write;

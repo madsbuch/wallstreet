@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import { api, errorMessage, PROVIDER_LABEL, type ReaderSettings, type StatementResult } from "../api";
 import { dkkExact, qty } from "../format";
+import { Link } from "../router";
 
 type Item =
   | { id: number; fileName: string; state: "reading" }
@@ -18,11 +19,9 @@ const day = (iso: string) => {
 export function Statements({
   reader,
   onChanged,
-  onGoToSettings,
 }: {
   reader: ReaderSettings;
   onChanged: () => void;
-  onGoToSettings: () => void;
 }) {
   const configured = reader.ready;
   const [items, setItems] = useState<Item[]>([]);
@@ -64,7 +63,7 @@ export function Statements({
     });
     try {
       const n = await api.registerStatementPrices(confirmed);
-      update(item.id, (i) => ({ ...i, registered: n }) as Item);
+      update(item.id, (i) => (i.state === "read" ? { ...i, registered: n } : i));
       onChanged();
     } catch (e) {
       update(item.id, () => ({ id: item.id, fileName: item.fileName, state: "error", error: errorMessage(e) }));
@@ -89,9 +88,10 @@ export function Statements({
             Choose how statements are read, and add an API key for {PROVIDER_LABEL[reader.provider]}, on the Settings
             page.
           </span>
-          <button className="btn small" onClick={onGoToSettings}>
+          {/* Spec: dial.SEC-9 */}
+          <Link className="btn small" to={reader.provider === "openRouter" ? "/settings/analyst" : "/settings/statements"}>
             Open Settings
-          </button>
+          </Link>
         </div>
       ) : (
         <div

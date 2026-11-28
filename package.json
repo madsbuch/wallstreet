@@ -6,32 +6,40 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && tsc --noEmit -p tsconfig.node.json && eslint . && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
     "app": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "lean:build": "cd lean && lake build",
     "test": "bun test && bun run lean:build && cd src-tauri && WALLSTREET_REQUIRE_LEAN=1 cargo test",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "icons": "tauri icon design/logo.svg",
     "build:mac": "tauri build --target aarch64-apple-darwin --bundles dmg",
     "android:init": "tauri android init && tauri icon design/logo.svg",
     "android:dev": "tauri android dev",
     "build:android": "tauri android build --apk --aab --target aarch64",
-    "spec": "bun test"
+    "spec": "bun test",
+    "lint": "eslint ."
   },
   "dependencies": {
+    "@generouted/react-router": "^1.20.2",
     "@tauri-apps/api": "^2",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "react-router": "^8.5.1"
   },
   "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@tauri-apps/cli": "^2",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.4.4",
+    "@types/node": "^26.6.6",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.2",
     "vite": "^8.0.16",
     "zod": "^4"
   }

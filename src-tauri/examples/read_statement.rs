@@ -7,6 +7,9 @@
 //! Prints what the model read and the year-end prices the app would propose.
 //! Read-only: the database is read through a temporary copy. The statement is sent
 //! to the service chosen in the settings.
+// Spec: keel.TYP-5
+#![forbid(unsafe_code)]
+
 
 use std::path::Path;
 

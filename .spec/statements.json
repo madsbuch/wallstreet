@@ -40,7 +40,8 @@
     },
     {
       "id": "STM-3",
-      "text": "API keys are kept on the device in the app's database, one per service; a key is never shown again, never given to the interface, and sent only to its own service.",
+      "text": "API keys are kept on the device in the app's database, one per service; a saved key is shown only by its last four characters, is never given whole to the interface, and is sent only to its own service.",
+      "related": [],
       "history": [
         {
           "version": 1,
@@ -53,9 +54,15 @@
           "text": "API keys are kept on the device outside the ledger, one per service; a key is never shown again, never given to the interface, and sent only to its own service.",
           "reason": "All persistence moves to SQLite through the Diesel ORM, settings and API keys included, at the user's request.",
           "date": "2026-11-27"
+        },
+        {
+          "version": 3,
+          "text": "API keys are kept on the device in the app's database, one per service; a key is never shown again, never given to the interface, and sent only to its own service.",
+          "reason": "Counsel shows a saved key by its last four characters (counsel.SET-4).",
+          "date": "2026-11-28"
         }
       ],
-      "version": 3
+      "version": 4
     },
     {
       "id": "STM-4",
@@ -92,11 +99,12 @@
     },
     {
       "id": "STM-9",
-      "text": "The service that reads statements, its API key and the model are set on the app's Settings page, with OpenRouter as the default service; nothing else, such as an environment variable, configures them.",
+      "text": "The service that reads statements and its model are set in the Statements section of the settings, with OpenRouter as the default service. The OpenRouter key is the one the analyst uses, set in the Analyst section; the Anthropic key is set in the Statements section. Nothing else, such as an environment variable, configures them.",
       "related": [
         "#STM-2",
         "#STM-3",
-        "screens#UI-1"
+        "screens#UI-8",
+        "#counsel.SET-1"
       ],
       "history": [
         {
@@ -104,9 +112,15 @@
           "text": "The service that reads statements, its API key and the model are settings in the app, with OpenRouter as the default service.",
           "reason": "The user wants the reader configured only in the app, on a page of its own: no environment variables.",
           "date": "2026-11-27"
+        },
+        {
+          "version": 2,
+          "text": "The service that reads statements, its API key and the model are set on the app's Settings page, with OpenRouter as the default service; nothing else, such as an environment variable, configures them.",
+          "reason": "The settings have sections (Dial), and OpenRouter has one key for the app, set where the analyst's settings are (counsel.SET-1).",
+          "date": "2026-11-28"
         }
       ],
-      "version": 2
+      "version": 3
     }
   ],
   "values": [

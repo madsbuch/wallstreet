@@ -5,6 +5,9 @@
 //! Copies `ledger.json` and `settings.json` from that folder into a temporary one,
 //! runs the app's migration there, reads the database back and compares it with
 //! the JSON. Prints counts, never API keys.
+// Spec: keel.TYP-5
+#![forbid(unsafe_code)]
+
 
 use std::path::Path;
 
