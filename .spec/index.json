@@ -126,22 +126,22 @@
       "id": "keel",
       "at": "keel",
       "from": "madsbuch/spec-repo",
-      "commit": "8692514d3167318800c1842ed0f300a3c90daab4",
-      "tree": "3bf87eec1a1b970ebfe23588af8cc242b609af3b",
+      "commit": "3c2fdd36b5f7a85f7f24b1c3646fd5cf000feefd",
+      "tree": "35797109c1f3f252504696963ea294655364f1b7",
       "order": 10
     },
     {
       "id": "dial",
       "at": "dial",
       "from": "madsbuch/spec-repo",
-      "commit": "8692514d3167318800c1842ed0f300a3c90daab4",
+      "commit": "3c2fdd36b5f7a85f7f24b1c3646fd5cf000feefd",
       "tree": "7f205f468e7a3253dade08faa00f4c9732e7308c"
     },
     {
       "id": "counsel",
       "at": "counsel",
       "from": "madsbuch/spec-repo",
-      "commit": "8692514d3167318800c1842ed0f300a3c90daab4",
+      "commit": "3c2fdd36b5f7a85f7f24b1c3646fd5cf000feefd",
       "tree": "e038f90dffdd06fa28e3983269e648ac64293a0b",
       "values": [
         {

@@ -53,13 +53,12 @@ before editing the spec).
     denies `unsafe`; the examples and tests forbid it.
   - `JSON.parse` only in `src/lib/schemas.ts` (`parseJson`); every Tauri
     command's answer is parsed by its zod schema there, and the frontend's
-    types are inferred from those schemas. Never `invoke<T>`. A language
-    model's answer degrades instead of failing (`reader.rs`).
+    types are inferred from those schemas. Never `invoke<T>`. Parsing is
+    strict: what doesn't fit fails, fields a schema doesn't name are dropped,
+    and forgiveness (as for a model's answer in `reader.rs`) comes only from
+    optional fields, never from coercion.
   - `bun run build` typechecks, lints (`eslint.config.js`) and bundles;
     packages install only 14 days after release (`bunfig.toml`).
-  - Open: `keel.ENG-1` says the frontend queries SQLite through drizzle, which
-    contradicts `ENG-11` (Diesel in Rust). It is neither met nor waived; don't
-    waive it without the owner's reason.
 - Dial, the settings: places have addresses (generouted, typed routes: each
   file in `src/pages/` is a route, and `src/router.ts` is generated from them,
   so link with its `Link`/`useNavigate`). The settings are `/settings/<section>`

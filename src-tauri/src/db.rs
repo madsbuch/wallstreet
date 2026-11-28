@@ -35,7 +35,7 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 /// Open (creating if needed) the database and bring its schema up to date.
-// Spec: APP-3, ENG-11
+// Spec: APP-3, ENG-11, keel.ENG-1
 pub fn open(path: &Path) -> DbResult<SqliteConnection> {
     let url = path.to_str().ok_or("Database path is not valid UTF-8")?;
     let mut conn = SqliteConnection::establish(url).map_err(err)?;

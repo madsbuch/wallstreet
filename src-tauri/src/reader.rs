@@ -13,19 +13,16 @@ use crate::{claude, openrouter};
 pub const MAX_FILE_BYTES: usize = 22 * 1024 * 1024;
 
 // Spec: keel.JSN-3
-// A sloppy answer degrades instead of failing: a missing field takes its default
-// and a number written as text is read (an unreadable one is simply absent).
+// Strict: an answer that doesn't fit fails to parse. Every field is optional (a
+// missing one takes its default), and fields this doesn't name are dropped.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ReadHolding {
     pub name: String,
     pub isin: Option<String>,
-    #[serde(deserialize_with = "lenient_number")]
     pub units: Option<f64>,
-    #[serde(deserialize_with = "lenient_number")]
     pub price: Option<f64>,
     pub price_currency: Option<String>,
-    #[serde(deserialize_with = "lenient_number")]
     pub market_value: Option<f64>,
     pub market_value_currency: Option<String>,
 }
@@ -40,29 +37,6 @@ pub struct Reading {
     pub account: Option<String>,
     pub holdings: Vec<ReadHolding>,
     pub notes: String,
-}
-
-/// A number, a number written as text (`"1.234,50"`, `"1 234.5"`, `"12%"` is not one),
-/// or nothing. Text that isn't a number becomes `None` rather than an error.
-fn lenient_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
-    Ok(match Value::deserialize(d)? {
-        Value::Number(n) => n.as_f64(),
-        Value::String(t) => number_from_text(&t),
-        _ => None,
-    })
-}
-
-fn number_from_text(text: &str) -> Option<f64> {
-    let t: String = text.chars().filter(|c| !c.is_whitespace() && *c != '\'').collect();
-    // With both separators the last one is the decimal point; a lone comma is one too.
-    let t = match (t.rfind('.'), t.rfind(',')) {
-        (Some(dot), Some(comma)) if comma > dot => t.replace('.', "").replace(',', "."),
-        (Some(_), Some(_)) => t.replace(',', ""),
-        (None, Some(_)) if t.matches(',').count() == 1 => t.replace(',', "."),
-        (None, Some(_)) => t.replace(',', ""),
-        _ => t,
-    };
-    t.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
 pub const SYSTEM: &str = "You read financial statements from a Danish investor's broker (usually Nordnet): annual statements \
@@ -177,18 +151,17 @@ mod tests {
 
     // Spec: keel.JSN-3
     #[test]
-    fn sloppy_answers_degrade_instead_of_failing() {
-        let r = parse_reading(r#"{"holdings":[{"name":"A","units":"1.234,5","price":"12.5"},{"units":"n/a","market_value":null}]}"#)
-            .unwrap();
+    fn answers_parse_strictly_with_optional_fields() {
+        // Missing fields take their defaults; fields not named are dropped.
+        let r = parse_reading(r#"{"holdings":[{"name":"A","units":1234.5,"colour":"red"},{"units":null}],"extra":1}"#).unwrap();
         assert_eq!(r.document_kind, "");
         assert_eq!(r.as_of, None);
         assert_eq!(r.holdings[0].units, Some(1234.5));
-        assert_eq!(r.holdings[0].price, Some(12.5));
         assert_eq!(r.holdings[1].name, "");
         assert_eq!(r.holdings[1].units, None);
-        assert_eq!(number_from_text("1 234,56"), Some(1234.56));
-        assert_eq!(number_from_text("1,234.56"), Some(1234.56));
-        assert_eq!(number_from_text("12%"), None);
+        // A value of the wrong type fails the parse instead of being coerced.
+        assert!(parse_reading(r#"{"holdings":[{"name":"A","units":"1.234,5"}]}"#).is_err());
+        assert!(parse_reading(r#"{"holdings":"none"}"#).is_err());
     }
 
     #[test]
