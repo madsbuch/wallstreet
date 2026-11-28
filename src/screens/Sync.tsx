@@ -410,9 +410,11 @@ export function SyncSettings({ onChanged }: { onChanged: () => void }) {
           <span>Connection</span>
           <div className="setting-note">See whether the devices can reach each other, and what stands in the way.</div>
         </div>
-        <button className="btn small" disabled={checking} onClick={() => void runCheck()}>
-          {checking ? "Checking…" : "Check the connection"}
-        </button>
+        <div className="row">
+          <button className="btn small" disabled={checking} onClick={() => void runCheck()}>
+            {checking ? "Checking…" : "Check the connection"}
+          </button>
+        </div>
         {check && <CheckReport check={check} />}
       </div>
       {error && <div className="small neg">{error}</div>}

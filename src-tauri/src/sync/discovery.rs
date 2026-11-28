@@ -236,7 +236,8 @@ fn listen_broadcast(found: Arc<Mutex<BTreeMap<String, Found>>>, says: Arc<Mutex<
 }
 
 /// Connect to whichever of `addrs` answers first, trying them all at once.
-// Spec: tandem.SYN-5
+/// Straight to the device: nothing of the collection passes through a server.
+// Spec: tandem.SYN-5, tandem.SYN-4
 pub async fn connect_any(addrs: &[SocketAddr]) -> Result<(TcpStream, SocketAddr), Vec<(SocketAddr, ErrorKind)>> {
     let mut set = tokio::task::JoinSet::new();
     for a in addrs.iter().copied() {

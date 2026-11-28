@@ -108,6 +108,13 @@ impl Runtime {
         self.discovery.get()
     }
 
+    /// Sync without listening or rounds of its own: for one round in the
+    /// background, while the app is closed.
+    pub fn attach(&self, host: Arc<dyn Host>) {
+        let _ = self.host.set(host);
+        let _ = self.discovery.set(Discovery::start());
+    }
+
     /// Something changed here: sync soon.
     pub fn kick(&self) {
         self.kick.notify_one();

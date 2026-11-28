@@ -8,8 +8,10 @@
 //! * `diagnose`: why a device can't be reached, and what to do.
 //! * `runtime`: sync as it runs in the app; `app`: the app as sync's host.
 //! * `snapshots`: copies of the database to go back to.
+//! * `background`: a round of sync while the app is closed (Android).
 
 pub(crate) mod app;
+pub mod background;
 pub mod diagnose;
 pub mod discovery;
 pub mod pairing;

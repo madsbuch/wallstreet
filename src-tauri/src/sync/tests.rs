@@ -61,13 +61,13 @@ fn sync(a: &mut SqliteConnection, b: &mut SqliteConnection) {
     store::apply(a, &from_b).unwrap();
 }
 
-// Spec: tandem.TRG-1, tandem.TRG-5
+// Spec: tandem.TRG-1, tandem.TRG-5, SNC-1, SNC-2
 #[test]
 fn every_synced_table_has_triggers_that_name_every_column() {
     let mut c = open();
     let tables = store::synced_tables(&mut c).unwrap();
     let names: Vec<&str> = tables.iter().map(|t| t.name.as_str()).collect();
-    for expected in ["transactions", "imports", "settings", "chats", "chat_items", "analyst_changes", "market_prices", "tandem_members"] {
+    for expected in ["transactions", "imports", "settings", "chats", "chat_items", "analyst_changes", "market_prices", "fx_reference", "fx_fetched", "tandem_members"] {
         assert!(names.contains(&expected), "{expected} syncs");
     }
     for local in store::LOCAL_TABLES {

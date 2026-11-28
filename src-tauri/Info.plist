@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Sync (Tandem): macOS asks before letting the app onto the local network. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Wallstreet syncs your ledger with your other devices on the local network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_wallstreet._tcp</string>
+		<string>_wallstreet-dev._tcp</string>
+	</array>
+	<!-- The webcam scans a pairing code. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Wallstreet uses the camera to scan the pairing code another of your devices shows.</string>
+</dict>
+</plist>

@@ -50,10 +50,13 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
+      # Spec: tandem.SYN-26
       # Signed ad hoc (bundle.macOS.signingIdentity "-" in tauri.conf.json), not
       # notarized: Gatekeeper asks to allow it on first launch (right-click →
-      # Open). Add APPLE_CERTIFICATE / APPLE_ID secrets and the matching env vars
-      # here to sign with a Developer ID certificate and notarize.
+      # Open). Signed, macOS asks before letting it onto the local network (for
+      # sync) instead of keeping it off silently. Add APPLE_CERTIFICATE /
+      # APPLE_ID secrets and the matching env vars here to sign with a Developer
+      # ID certificate and notarize.
       - name: Build app
         run: bun run tauri build --target aarch64-apple-darwin --bundles app,dmg
 

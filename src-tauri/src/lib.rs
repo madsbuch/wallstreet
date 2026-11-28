@@ -1,7 +1,7 @@
 // Spec: keel.TYP-5
-// The app crate denies unsafe code. The spec allows one exception (the Android
-// JNI entry point for background sync); the app has no background sync, and its
-// mobile entry point (`run` below) builds for Android without unsafe.
+// The app crate denies unsafe code, with the one exception the spec allows: the
+// Android JNI entry point for background sync (`sync::background`). The mobile
+// entry point (`run` below) builds for Android without unsafe.
 #![deny(unsafe_code)]
 
 pub mod accounts;
