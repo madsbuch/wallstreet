@@ -51,6 +51,11 @@ pub struct Explained {
 // Spec: tandem.SYN-24, tandem.SYN-29
 pub fn explain(reason: Reason) -> Explained {
     let (says, fix, opens_settings) = match reason {
+        Reason::Blocked if cfg!(target_os = "android") => (
+            "This phone is keeping Wallstreet off the local network.",
+            "Allow Wallstreet to find and connect to nearby devices: Settings → Apps → Wallstreet → Permissions → Nearby devices. Then try again.",
+            false,
+        ),
         Reason::Blocked => (
             "This computer is keeping Wallstreet off the local network.",
             "Allow Wallstreet under System Settings → Privacy & Security → Local Network, then try again.",
@@ -171,7 +176,7 @@ pub fn vpn_up(locals: &[LocalAddress]) -> bool {
 /// so only a block does.
 // Spec: tandem.SYN-27
 pub fn local_network_blocked() -> bool {
-    if !cfg!(target_os = "macos") {
+    if !cfg!(any(target_os = "macos", target_os = "android")) {
         return false;
     }
     let has_lan = local_addresses().iter().any(|l| l.ip.is_ipv4() && !link_local(l.ip));
