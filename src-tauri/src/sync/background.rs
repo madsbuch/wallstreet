@@ -72,11 +72,16 @@ pub fn sync_once(dir: &Path) -> Result<usize, String> {
         return Ok(0);
     }
     let path = find_database(dir).ok_or("no database yet")?;
+    // The app's log, beside its database (DGN-3).
+    if let Some(folder) = path.parent() {
+        crate::diagnostics::init(folder);
+    }
     let mut conn = crate::db::open(&path)?;
     if store::device(&mut conn)?.is_none() {
         return Err("sync hasn't been set up on this device yet".into());
     }
     if store::restored_by_marker(&mut conn, &path)? {
+        crate::diagnostics::note("sync", "In the background: this database is an older copy of itself (its marker is ahead of it); it syncs from scratch under a new id.");
         store::start_over(&mut conn)?;
     }
     let host: Arc<dyn Host> = Arc::new(Standalone { db: Mutex::new(conn) });
@@ -111,7 +116,11 @@ pub extern "system" fn Java_dk_madsbuch_wallstreet_sync_SyncNative_syncOnce(
     };
     match std::panic::catch_unwind(|| sync_once(Path::new(&dir))) {
         Ok(Ok(_)) => jni::sys::JNI_TRUE,
-        _ => jni::sys::JNI_FALSE,
+        Ok(Err(e)) => {
+            crate::diagnostics::note_once("sync", "background", format!("A background sync failed: {e}"));
+            jni::sys::JNI_FALSE
+        }
+        Err(_) => jni::sys::JNI_FALSE,
     }
 }
 

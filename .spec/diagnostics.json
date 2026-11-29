@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/madsbuch/better-github/main/schema/spec.schema.json",
+  "title": "Diagnostics",
+  "summary": "A log of what went wrong and what sync did, to read and pass on.",
+  "order": 4.9,
+  "description": "On a phone, what the app prints goes nowhere. When something goes wrong (the app closing at start, sync saying it synced while nothing arrived), the app's own log is how the investor, and whoever helps them, finds out why.",
+  "stories": [
+    {
+      "id": "US-8",
+      "as": "an investor whose app misbehaves on a device I can't attach a debugger to",
+      "want": "to read and copy what the app noted about itself",
+      "soThat": "I can pass it on and get the problem fixed",
+      "requirements": [
+        "#DGN-1",
+        "#DGN-2",
+        "#DGN-4"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "DGN-1",
+      "text": "The app keeps a diagnostics log on the device, newest entry first, holding only the newest `diagnostics.keep` entries.",
+      "related": [
+        "#APP-3"
+      ]
+    },
+    {
+      "id": "DGN-2",
+      "text": "Settings → Diagnostics shows the log as plain text, headed by the app's version and build, and can copy all of it, refresh it and clear it."
+    },
+    {
+      "id": "DGN-3",
+      "text": "The log is a file beside the database, so it is written when the database can't be opened and outlives a crash."
+    },
+    {
+      "id": "DGN-4",
+      "text": "The log notes every panic with where it happened, a command that failed, an error the screens didn't catch, and the app's start with how long it took."
+    },
+    {
+      "id": "DGN-5",
+      "text": "The log notes what sync does: each sync with a device, with how many changes of each table arrived and were applied and how many were sent; joining a collection and where the copy of the old data went; a database found to be an older copy; and each failure, a failure that repeats noted once.",
+      "related": [
+        "sync#SNC-1",
+        "#tandem.SYN-24"
+      ]
+    },
+    {
+      "id": "DGN-6",
+      "text": "A screen that fails to draw says so and offers to try again, instead of the app going blank, and the error goes in the log."
+    },
+    {
+      "id": "DGN-7",
+      "text": "The log stays on the device: the app never sends it anywhere, and it never holds an API key."
+    }
+  ],
+  "values": [
+    {
+      "id": "diagnostics.keep",
+      "type": "number",
+      "value": 300
+    }
+  ]
+}

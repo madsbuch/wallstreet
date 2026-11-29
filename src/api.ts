@@ -1,7 +1,8 @@
 // Typed wrappers around the Tauri commands in `src-tauri/src/lib.rs`.
 // Money is in øre and quantities are in micro-units, matching the Lean model.
 
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke as tauriInvoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { describe, logError } from "./lib/log";
 
 import {
   parseAnalystEvent,
@@ -27,6 +28,7 @@ import {
   parseCodePreview,
   parseUseCodeResult,
   parseSyncCheck,
+  parseDiagnostics,
   type Classification,
   type CodeRole,
   type DepotKind,
@@ -51,6 +53,7 @@ export type {
   CostNeed,
   DepotInfo,
   DepotKind,
+  DiagnosticEntry,
   Explained,
   Figure,
   FxNeed,
@@ -84,6 +87,18 @@ export const DEPOT_KIND_LABEL: Record<DepotKind, string> = {
 };
 
 export const PROVIDER_LABEL: Record<ReaderProvider, string> = { openRouter: "OpenRouter", anthropic: "Anthropic" };
+
+/** Every command goes through here: one that fails is noted in the diagnostics
+ * log (DGN-4). The answer is unchecked until the caller parses it. */
+// Spec: DGN-4
+async function invoke(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<unknown> {
+  try {
+    return await tauriInvoke(cmd, args, options);
+  } catch (e) {
+    logError("command", `${cmd}: ${describe(e)}`);
+    throw e;
+  }
+}
 
 /** Send a file to Rust as a raw binary body (no JSON/base64 round trip). The
  * answer is unchecked until the caller parses it. */
@@ -157,6 +172,10 @@ export const api = {
   useCode: async (text: string) => parseUseCodeResult(await invoke("sync_use_code", { text })),
   checkConnection: async () => parseSyncCheck(await invoke("sync_check")),
   openNetworkSettings: async () => parseNothing(await invoke("sync_open_network_settings")),
+
+  // Diagnostics.
+  diagnostics: async () => parseDiagnostics(await invoke("diagnostics_list")),
+  diagnosticsClear: async () => parseNothing(await invoke("diagnostics_clear")),
 };
 
 /** What the user has open as they send a message, and their time (counsel.DAT-8, counsel.IDN-3). */

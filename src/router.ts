@@ -12,6 +12,7 @@ export type Path =
   | `/overview`
   | `/settings`
   | `/settings/analyst`
+  | `/settings/diagnostics`
   | `/settings/statements`
   | `/settings/sync`
 

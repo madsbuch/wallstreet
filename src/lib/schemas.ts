@@ -484,3 +484,12 @@ export const parseShownCode = (raw: unknown) => ShownCodeSchema.parse(raw);
 export const parseCodePreview = (raw: unknown) => CodePreviewSchema.parse(raw);
 export const parseUseCodeResult = (raw: unknown) => UseCodeResultSchema.parse(raw);
 export const parseSyncCheck = (raw: unknown) => SyncCheckSchema.parse(raw);
+
+// ---------------------------------------------------------------------------
+// Diagnostics (Settings → Diagnostics)
+// ---------------------------------------------------------------------------
+
+const DiagnosticEntrySchema = z.object({ at: z.number(), kind: z.string(), message: z.string() });
+export type DiagnosticEntry = z.infer<typeof DiagnosticEntrySchema>;
+
+export const parseDiagnostics = (raw: unknown) => z.array(DiagnosticEntrySchema).parse(raw);

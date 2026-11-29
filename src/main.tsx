@@ -1,6 +1,11 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { Routes } from "@generouted/react-router";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { logUncaught } from "./lib/log";
+
+// Spec: DGN-4
+logUncaught();
 
 // A file dropped outside a drop zone must not make the webview navigate to it.
 window.addEventListener("dragover", (e) => e.preventDefault());
@@ -13,6 +18,8 @@ if (!root) throw new Error("index.html has no #root element");
 // Spec: UI-7
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
-    <Routes />
+    <ErrorBoundary>
+      <Routes />
+    </ErrorBoundary>
   </React.StrictMode>,
 );

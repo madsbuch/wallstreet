@@ -82,9 +82,36 @@ pub struct Outcome {
     pub remote_name: String,
     /// Changes received that changed something here.
     pub applied: usize,
+    /// Changes received, by table: (rows, of which deletions).
+    pub received: std::collections::BTreeMap<String, (usize, usize)>,
+    /// Where this device pulled from, by the other's change numbers.
+    pub pulled_since: i64,
     pub sent: usize,
     /// This device joined the other's collection.
     pub joined: bool,
+}
+
+impl Outcome {
+    /// What the conversation did, in a line for the diagnostics log.
+    pub fn summary(&self) -> String {
+        let total: usize = self.received.values().map(|t| t.0).sum();
+        let tables: Vec<String> = self
+            .received
+            .iter()
+            .map(|(t, (n, d))| if *d > 0 { format!("{t} {n} ({d} deleted)") } else { format!("{t} {n}") })
+            .collect();
+        let short: String = self.remote_key.chars().take(6).collect();
+        format!(
+            "{}{} ({short}, device {}): received {total} changes since its change {}{}, {} of them new here; sent {}.",
+            if self.joined { "Joined " } else { "Synced with " },
+            self.remote_name,
+            self.remote_device.chars().take(8).collect::<String>(),
+            self.pulled_since,
+            if tables.is_empty() { String::new() } else { format!(" ({})", tables.join(", ")) },
+            self.applied,
+            self.sent,
+        )
+    }
 }
 
 /// The newest migration run on this database.
@@ -119,6 +146,11 @@ fn check_restored(host: &dyn Host, theirs: &Hello) -> Result<(), Failure> {
     if let Some((site, seq)) = &theirs.pulled_you {
         let mut c = host.db()?;
         if store::restored_by_peer(&mut c, site, *seq)? {
+            // Spec: DGN-5
+            crate::diagnostics::note(
+                "sync",
+                format!("{} had seen change {seq} of this device, which has only got to {}: this database is an older copy, and syncs from scratch under a new id.", theirs.name, store::clock(&mut c)?.seq),
+            );
             store::start_over(&mut c)?;
             return Err(Failure::Restored);
         }
@@ -156,24 +188,30 @@ async fn serve_pull<S: AsyncRead + AsyncWrite + Unpin>(host: &dyn Host, ch: &mut
 }
 
 /// Pull the other's changes since this device last did, and merge them.
-async fn pull<S: AsyncRead + AsyncWrite + Unpin>(host: &dyn Host, ch: &mut Channel<S>, key: &str, device: &str) -> Result<usize, Failure> {
+async fn pull<S: AsyncRead + AsyncWrite + Unpin>(host: &dyn Host, ch: &mut Channel<S>, key: &str, device: &str, out: &mut Outcome) -> Result<(), Failure> {
     let since = {
         let mut c = host.db()?;
         store::pulled(&mut c, key, device)?
     };
+    out.pulled_since = since;
     ch.send(&Msg::Pull { since }).await?;
-    let mut applied = 0;
     loop {
         let Msg::Changes { changes, upto, more } = ch.recv().await? else {
             return Err(Failure::Broken("expected changes".into()));
         };
-        applied += host.apply(&changes)?;
+        // Spec: DGN-5
+        for c in &changes {
+            let t = out.received.entry(c.tbl.clone()).or_default();
+            t.0 += 1;
+            t.1 += usize::from(c.deleted);
+        }
+        out.applied += host.apply(&changes)?;
         {
             let mut c = host.db()?;
             store::set_pulled(&mut c, key, device, upto)?;
         }
         if !more {
-            return Ok(applied);
+            return Ok(());
         }
     }
 }
@@ -237,7 +275,7 @@ pub async fn initiate<S: AsyncRead + AsyncWrite + Unpin>(
     }
     // After joining, this device has a new id; the other learns of it as it pulls.
     let device = theirs.device.clone();
-    out.applied = pull(host, &mut ch, &key, &device).await?;
+    pull(host, &mut ch, &key, &device, &mut out).await?;
     out.sent = serve_pull(host, &mut ch).await?;
     ch.send(&Msg::Bye).await?;
     let _ = ch.recv().await;
@@ -313,7 +351,7 @@ pub async fn respond<S: AsyncRead + AsyncWrite + Unpin>(host: &dyn Host, stream:
         None => {}
     }
     out.sent = serve_pull(host, &mut ch).await?;
-    out.applied = pull(host, &mut ch, &key, &theirs.device).await?;
+    pull(host, &mut ch, &key, &theirs.device, &mut out).await?;
     let _ = ch.recv().await;
     ch.send(&Msg::Bye).await?;
     Ok(out)

@@ -1353,3 +1353,26 @@ input:focus {
   width: 100%;
   min-width: 260px;
 }
+
+/* Spec: DGN-2 */
+/* Settings → Diagnostics: the log, plain and easy to select. */
+.diagnostics-log {
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* Spec: DGN-6 */
+.error-screen {
+  max-width: 560px;
+  margin: 48px auto;
+  padding: 0 16px;
+  display: grid;
+  gap: 12px;
+}

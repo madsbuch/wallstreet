@@ -18,6 +18,7 @@ export const SECTIONS = [
   { to: "/settings/statements", label: "Statements", about: "The service and model that read statements" },
   { to: "/settings/analyst", label: "Analyst", about: "The analyst's OpenRouter key and model" },
   { to: "/settings/sync", label: "Sync", about: "Pairing and syncing your devices" },
+  { to: "/settings/diagnostics", label: "Diagnostics", about: "What went wrong, to read and pass on" },
 ] as const;
 
 /** The app's name, version and build, at the foot of the list of sections. */

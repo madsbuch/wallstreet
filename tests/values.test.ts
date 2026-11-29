@@ -154,6 +154,12 @@ describe("constants follow the spec's named values", () => {
     expect(intConst(snapshots, /pub const WEEKLY_DAYS: i64 = (\d+);/) * 86400).toBe(seconds("tandem.snapshot-weekly"));
   });
 
+  // Spec: DGN-1
+  test("diagnostics entries kept", () => {
+    const keep = intConst(read("src-tauri/src/diagnostics.rs"), /pub const KEEP: usize = (\d+);/);
+    expect(keep).toBe(numberValue("diagnostics.keep"));
+  });
+
   // Spec: keel.ENG-3
   test("packages wait the minimum release age", () => {
     const age = String(value("keel.deps-minimum-age").value).match(/^(\d+)d$/);

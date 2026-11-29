@@ -555,6 +555,7 @@ fn two_running_devices_pair_and_sync_over_tcp() {
     }
     let dir = std::env::temp_dir().join(format!("wallstreet-rt-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    crate::diagnostics::init(&dir);
     let start = |name: &str| {
         let h = Arc::new(TestHost::new(name));
         let rt = Arc::new(Runtime::default());
@@ -588,6 +589,12 @@ fn two_running_devices_pair_and_sync_over_tcp() {
         let used = phone_rt.use_code(&text).await.unwrap();
         assert!(used.joined && used.name == "Mac");
         assert_eq!(phone.prices(), mac.prices());
+        // Spec: DGN-5
+        let log = crate::diagnostics::entries();
+        assert!(
+            log.iter().any(|e| e.kind == "sync" && e.message.starts_with("Joined Mac") && e.message.contains("manual_prices 1")),
+            "the log says what arrived, by table: {log:?}"
+        );
 
         // Later changes on either side arrive in a round.
         mac.price("B", 2);

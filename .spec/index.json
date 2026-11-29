@@ -84,19 +84,26 @@
     },
     {
       "id": "APP-3",
-      "text": "All data, settings and API keys included, is stored on the device in one SQLite database in the app's data directory.",
+      "text": "All data, settings and API keys included, is stored on the device in one SQLite database in the app's data directory. Beside it are only sync's marker and the diagnostics log.",
       "history": [
         {
           "version": 1,
           "text": "All data is stored on the device, in one ledger file in the app's data directory.",
           "reason": "All persistence moves to SQLite through the Diesel ORM, settings and API keys included, at the user's request.",
           "date": "2026-11-27"
+        },
+        {
+          "version": 2,
+          "text": "All data, settings and API keys included, is stored on the device in one SQLite database in the app's data directory.",
+          "reason": "A log must be written when the database can't be opened (diagnostics), and sync needs a marker the database can't carry; both sit beside the database.",
+          "date": "2026-11-29"
         }
       ],
-      "version": 2,
+      "version": 3,
       "related": [
         "engineering#ENG-11",
-        "sync#SNC-1"
+        "sync#SNC-1",
+        "diagnostics#DGN-3"
       ]
     },
     {

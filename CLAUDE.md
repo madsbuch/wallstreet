@@ -27,7 +27,7 @@ before editing the spec).
   `DAT-` (data), `BRD-` (identity), `ENG-` (engineering), `DEV-` (development
   builds), `STM-` (statements read by a language model via OpenRouter or Anthropic),
   `ANL-` (the analyst, Wallstreet's use of Counsel), `SNC-` (sync, Wallstreet's use of
-  Tandem). Stories use `US-`. Requirements keep their id when moved.
+  Tandem), `DGN-` (diagnostics). Stories use `US-`. Requirements keep their id when moved.
 - The spec never names code; code names the spec. Code or a test that exists
   to meet a requirement carries `// Spec: REA-1` (ids only) on its own line, in
   the language's comment syntax (`-- Spec:` in Lean, `# Spec:` in YAML,
@@ -36,8 +36,8 @@ before editing the spec).
 - Constants in the code follow the spec's named values; change both together.
   `tests/values.test.ts` holds them to the spec: theme colours, account types,
   the quantity scale (Rust and Lean), the conformance case count, Yahoo's retry
-  policy, the development identifier suffix, and Tandem's pairing-code lifetime
-  and snapshot ages.
+  policy, the development identifier suffix, Tandem's pairing-code lifetime
+  and snapshot ages, and how many diagnostics entries are kept.
 - `tests/spec.test.ts` (part of `bun test`, and of `bun run test`) checks the
   spec: schema, unique ids, references, named values, histories, imported
   shared parts, and that every `Spec:` citation names a requirement that holds.
@@ -85,6 +85,8 @@ before editing the spec).
 
 - Everything (ledger, settings, API keys) is in one SQLite database through Diesel
   (`src-tauri/src/db.rs`, `schema.rs`, `migrations/`). No JSON files, no env vars.
+  Beside the database are only sync's marker and the diagnostics log
+  (`diagnostics.rs`, `DGN-3`): note what goes wrong with `diagnostics::note`.
 - A schema change is a new migration in `src-tauri/migrations/` plus the matching
   `schema.rs` change; never edit a migration that has shipped. The round-trip test
   in `db.rs` must keep passing.

@@ -59,7 +59,16 @@ impl Host for AppHost {
         let mut settings = state.settings.lock().map_err(|e| e.to_string())?;
         let mut c = state.db.lock().map_err(|e| e.to_string())?;
         let now = crate::ledger::now_unix() as i64;
-        super::snapshots::before_join(&mut c, &self.data_dir, now)?;
+        let copy = super::snapshots::before_join(&mut c, &self.data_dir, now)?;
+        // Spec: DGN-5
+        crate::diagnostics::note(
+            "sync",
+            format!(
+                "Joining another device's collection: this device's {} transactions were saved to {} and then replaced.",
+                ledger.transactions.len(),
+                copy.display()
+            ),
+        );
         store::replace_with_collection(&mut c, collection)?;
         store::ensure_device(&mut c, super::wire::generate_keys, &super::device_name(), now)?;
         *ledger = crate::db::load(&mut c)?;

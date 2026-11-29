@@ -11,6 +11,7 @@ pub mod analyst;
 pub mod chats;
 pub mod db;
 pub mod claude;
+pub mod diagnostics;
 pub mod ecb;
 pub mod events;
 pub mod fx;
@@ -592,6 +593,31 @@ fn sync_open_network_settings() -> Result<(), String> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Diagnostics (Settings → Diagnostics)
+// ---------------------------------------------------------------------------
+
+// Spec: DGN-1, DGN-2
+#[tauri::command]
+fn diagnostics_list() -> Vec<diagnostics::Entry> {
+    diagnostics::entries()
+}
+
+/// An error the screens met: a command that failed, an uncaught exception, a
+/// screen that couldn't be drawn.
+// Spec: DGN-4, DGN-6
+#[tauri::command]
+fn diagnostics_note(kind: String, message: String) {
+    let kind: String = kind.chars().take(40).collect();
+    diagnostics::note(if kind.is_empty() { "error" } else { &kind }, message);
+}
+
+// Spec: DGN-2
+#[tauri::command]
+fn diagnostics_clear() {
+    diagnostics::clear();
+}
+
 /// Where the ledger lives. Development builds can never touch production data:
 ///
 /// * `bun run app` uses `tauri.dev.conf.json`, whose separate identifier
@@ -614,17 +640,31 @@ fn data_dir(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Spec: DGN-4
+    diagnostics::started();
+    diagnostics::note_panics();
     tauri::Builder::default()
         .setup(|app| {
             sync::background::app_started();
             let dir = data_dir(app)?;
             std::fs::create_dir_all(&dir)?;
+            // Spec: DGN-3
+            diagnostics::init(&dir);
             // Spec: ENG-11, ENG-12
             let db_path = dir.join(db::FILE_NAME);
-            let mut conn = db::open(&db_path)?;
-            if db::is_new(&mut conn)? {
-                db::migrate_from_json(&mut conn, &dir)?;
-            }
+            let opened = db::open(&db_path).and_then(|mut conn| {
+                if db::is_new(&mut conn)? {
+                    db::migrate_from_json(&mut conn, &dir)?;
+                }
+                Ok(conn)
+            });
+            let mut conn = match opened {
+                Ok(c) => c,
+                Err(e) => {
+                    diagnostics::note("database", format!("The database at {} couldn't be opened: {e}", db_path.display()));
+                    return Err(e.into());
+                }
+            };
             // Sync failing to start never keeps the app from opening: it runs
             // without sync, and Settings → Sync says why.
             let sync_ready = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
@@ -640,8 +680,38 @@ pub fn run() {
                 Ok(Err(e)) => sync::store::note_problem(e),
                 Err(_) => sync::store::note_problem("it stopped while starting"),
             }
+            if let Some(p) = sync::store::problem() {
+                diagnostics::note("sync", format!("Sync couldn't start: {p}"));
+            }
             let ledger = db::load(&mut conn)?;
             let settings = db::load_settings(&mut conn)?;
+            // Spec: DGN-4
+            let sync_state = (|| -> Result<String, String> {
+                let k = sync::store::clock(&mut conn)?;
+                let d = sync::store::device(&mut conn)?.ok_or("no device")?;
+                let members = sync::store::members(&mut conn)?.len();
+                Ok(format!(
+                    "device {} (key {}), collection {} of {members} device(s), {} changes recorded",
+                    k.site.chars().take(8).collect::<String>(),
+                    d.public_key.chars().take(6).collect::<String>(),
+                    sync::session::collection_tag(&d.collection),
+                    k.seq
+                ))
+            })()
+            .unwrap_or_else(|e| format!("not set up ({e})"));
+            diagnostics::note(
+                "start",
+                format!(
+                    "Wallstreet {} ({} build, {}) opened in {} ms: {} transactions, {} imports, {} accounts. Sync: {sync_state}.",
+                    app.package_info().version,
+                    sync::wire::flavour(),
+                    std::env::consts::OS,
+                    diagnostics::since_start(),
+                    ledger.transactions.len(),
+                    ledger.imports.len(),
+                    accounts::accounts(&ledger).len(),
+                ),
+            );
             app.manage(AppState {
                 ledger: Mutex::new(ledger),
                 db: Mutex::new(conn),
@@ -697,6 +767,9 @@ pub fn run() {
             sync_use_code,
             sync_check,
             sync_open_network_settings,
+            diagnostics_list,
+            diagnostics_note,
+            diagnostics_clear,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -199,22 +199,35 @@ impl Runtime {
     }
 
     async fn accept(self: Arc<Self>, listener: TcpListener) {
-        while let Ok((stream, _)) = listener.accept().await {
+        while let Ok((stream, from)) = listener.accept().await {
             let me = self.clone();
             tauri::async_runtime::spawn(async move {
                 let Ok(host) = me.host() else { return };
                 let result = bounded(session::respond(host.as_ref(), stream)).await;
-                if let Ok(out) = &result {
-                    me.record(out, Ok(()));
-                    if out.joined {
-                        me.after_join(None);
+                match &result {
+                    Ok(out) => {
+                        me.record(out, Ok(()));
+                        if out.joined {
+                            me.after_join(None);
+                        }
                     }
+                    // Spec: DGN-5
+                    Err(f) => crate::diagnostics::note_once("sync", &format!("from {}", from.ip()), format!("A device at {from} connected, and it went wrong: {f}.")),
                 }
             });
         }
     }
 
     fn record(&self, out: &session::Outcome, result: Result<(), Reason>) {
+        // Spec: DGN-5
+        if result.is_ok() {
+            if out.received.is_empty() && out.sent == 0 && !out.joined {
+                crate::diagnostics::note_once("sync", &out.remote_key, format!("Synced with {}: nothing new either way.", out.remote_name));
+            } else {
+                crate::diagnostics::reset_once(&out.remote_key);
+                crate::diagnostics::note("sync", out.summary());
+            }
+        }
         if let Ok(mut l) = self.last.lock() {
             l.insert(out.remote_key.clone(), match result {
                 Ok(()) => Last::Synced(now()),
@@ -274,9 +287,19 @@ impl Runtime {
                 _ => return Vec::new(),
             }
         };
+        let names: BTreeMap<String, String> = host
+            .db()
+            .ok()
+            .and_then(|mut c| store::members(&mut c).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| (m.public_key, m.name))
+            .collect();
         let mut results = Vec::new();
         let mut blocked = None;
         for (key, addrs) in targets {
+            let name = key.as_ref().and_then(|k| names.get(k)).cloned().unwrap_or_else(|| "A device heard on the network".into());
+            let mut detail = String::new();
             let result = match discovery::connect_any(&addrs).await {
                 Ok((stream, addr)) => match bounded(session::initiate(host.as_ref(), stream, Intent::Sync { collection: tag.clone() }, key.as_deref(), None)).await {
                     Ok(out) => {
@@ -288,15 +311,32 @@ impl Runtime {
                     }
                     Err(Failure::Restored) => {
                         self.announce();
+                        detail = Failure::Restored.to_string();
                         Err(Reason::Broken)
                     }
-                    Err(f) => Err(diagnose::of_failure(&f)),
+                    Err(f) => {
+                        detail = f.to_string();
+                        Err(diagnose::of_failure(&f))
+                    }
                 },
                 Err(errors) => {
                     let b = *blocked.get_or_insert_with(diagnose::local_network_blocked);
+                    detail = if errors.is_empty() {
+                        "no address known".into()
+                    } else {
+                        errors.iter().map(|(a, k)| format!("{a}: {k}")).collect::<Vec<_>>().join(", ")
+                    };
                     Err(diagnose::of_connect(&errors, b, &diagnose::local_addresses()))
                 }
             };
+            if let Err(r) = &result {
+                // Spec: DGN-5
+                crate::diagnostics::note_once(
+                    "sync",
+                    key.as_deref().unwrap_or("unknown"),
+                    format!("Couldn't sync with {name}: {} ({detail})", diagnose::explain(*r).says),
+                );
+            }
             match (result, key) {
                 (Ok((k, n)), _) => results.push((k, Ok(n))),
                 (Err(r), Some(k)) => {
@@ -337,6 +377,14 @@ impl Runtime {
         let code = Code { v: 1, f: wire::flavour().into(), r: role, t: pairing::new_token(), k: key, a: addrs, n: host.name(), e: now() + pairing::LIFETIME_SECS };
         let text = pairing::encode(&code);
         let shown = ShownCode { svg: pairing::qr_svg(&text)?, text: text.clone(), expires_at: code.e, role };
+        crate::diagnostics::note(
+            "sync",
+            format!(
+                "Showing a pairing code, for {}, at {}.",
+                if role == CodeRole::Invite { "another device to join this one" } else { "this device to join another" },
+                code.a.join(", ")
+            ),
+        );
         if let Ok(mut s) = self.shown.lock() {
             *s = Some(Shown { code, text });
         }
@@ -368,6 +416,7 @@ impl Runtime {
             return None;
         }
         let role = shown.code.r;
+        crate::diagnostics::note("sync", "The pairing code shown here was used.");
         if let Ok(mut l) = self.last_code.lock() {
             *l = Some(shown.code.clone());
         }
@@ -398,11 +447,21 @@ impl Runtime {
         addrs.dedup();
         let (stream, _) = match discovery::connect_any(&addrs).await {
             Ok(s) => s,
-            Err(errors) => return Err(diagnose::explain(diagnose::of_connect(&errors, diagnose::local_network_blocked(), &diagnose::local_addresses()))),
+            Err(errors) => {
+                let r = diagnose::of_connect(&errors, diagnose::local_network_blocked(), &diagnose::local_addresses());
+                let tried: Vec<String> = errors.iter().map(|(a, k)| format!("{a}: {k}")).collect();
+                // Spec: DGN-5
+                crate::diagnostics::note("sync", format!("Couldn't reach {}, whose pairing code was used: {} ({})", code.n, diagnose::explain(r).says, tried.join(", ")));
+                return Err(diagnose::explain(r));
+            }
         };
-        let out = bounded(session::initiate(host.as_ref(), stream, Intent::Pair { token: code.t.clone() }, Some(&code.k), Some(code.r)))
-            .await
-            .map_err(|f| diagnose::explain(diagnose::of_failure(&f)))?;
+        let out = match bounded(session::initiate(host.as_ref(), stream, Intent::Pair { token: code.t.clone() }, Some(&code.k), Some(code.r))).await {
+            Ok(out) => out,
+            Err(f) => {
+                crate::diagnostics::note("sync", format!("Pairing with {} by its code failed: {f}.", code.n));
+                return Err(diagnose::explain(diagnose::of_failure(&f)));
+            }
+        };
         self.record(&out, Ok(()));
         if out.joined {
             self.after_join(Some(&out));
