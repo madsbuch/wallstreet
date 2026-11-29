@@ -107,7 +107,10 @@ fn bind_v6(port: u16) -> std::io::Result<TcpListener> {
 
 impl Runtime {
     fn host(&self) -> Result<&Arc<dyn Host>, String> {
-        self.host.get().ok_or_else(|| "Sync hasn't started yet.".to_string())
+        self.host.get().ok_or_else(|| match store::problem() {
+            Some(p) => format!("Sync couldn't start on this device: {p}"),
+            None => "Sync hasn't started yet.".to_string(),
+        })
     }
 
     fn discovery(&self) -> Option<&Discovery> {

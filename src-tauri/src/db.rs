@@ -73,9 +73,15 @@ pub fn migrate(conn: &mut SqliteConnection) -> DbResult<()> {
         let pending = conn.pending_migrations(MIGRATIONS).map_err(err)?;
         let Some(next) = pending.first() else { break };
         conn.run_migration(next.as_ref()).map_err(err)?;
-        crate::sync::store::after_migration(conn)?;
+        if let Err(e) = crate::sync::store::after_migration(conn) {
+            crate::sync::store::note_problem(e);
+        }
     }
-    crate::sync::store::after_migrations(conn)
+    // Sync's own record failing never keeps the app from its data.
+    if let Err(e) = crate::sync::store::after_migrations(conn) {
+        crate::sync::store::note_problem(e);
+    }
+    Ok(())
 }
 
 /// The groups of data the app writes. A command names the ones it changed.

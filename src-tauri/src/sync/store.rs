@@ -15,6 +15,20 @@ use serde::{Deserialize, Serialize};
 
 type DbResult<T> = Result<T, String>;
 
+/// Why sync couldn't start on this device, if it couldn't. The app runs on
+/// without it, and Settings → Sync says why.
+static PROBLEM: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn note_problem(e: impl std::fmt::Display) {
+    if let Ok(mut p) = PROBLEM.lock() {
+        p.get_or_insert_with(|| e.to_string());
+    }
+}
+
+pub fn problem() -> Option<String> {
+    PROBLEM.lock().ok().and_then(|p| p.clone())
+}
+
 fn err(e: impl std::fmt::Display) -> String {
     format!("Sync: {e}")
 }

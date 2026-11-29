@@ -57,10 +57,20 @@ impl Host for Standalone {
     }
 }
 
+/// Set while the app itself runs in this process: it syncs by itself then.
+static APP_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn app_started() {
+    APP_RUNNING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// One round of sync with the collection's devices, from the database under
 /// `dir`. Returns how many devices it synced with.
 // Spec: tandem.SYN-17
 pub fn sync_once(dir: &Path) -> Result<usize, String> {
+    if APP_RUNNING.load(std::sync::atomic::Ordering::SeqCst) {
+        return Ok(0);
+    }
     let path = find_database(dir).ok_or("no database yet")?;
     let mut conn = crate::db::open(&path)?;
     if store::device(&mut conn)?.is_none() {
@@ -99,9 +109,9 @@ pub extern "system" fn Java_dk_madsbuch_wallstreet_sync_SyncNative_syncOnce(
         Ok(s) => s.into(),
         Err(_) => return jni::sys::JNI_FALSE,
     };
-    match sync_once(Path::new(&dir)) {
-        Ok(_) => jni::sys::JNI_TRUE,
-        Err(_) => jni::sys::JNI_FALSE,
+    match std::panic::catch_unwind(|| sync_once(Path::new(&dir))) {
+        Ok(Ok(_)) => jni::sys::JNI_TRUE,
+        _ => jni::sys::JNI_FALSE,
     }
 }
 

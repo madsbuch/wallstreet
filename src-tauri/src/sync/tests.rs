@@ -603,3 +603,56 @@ fn two_running_devices_pair_and_sync_over_tcp() {
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A database file from before sync, with data in every kind of table, opens
+/// with sync's migrations and starts sync, as the app does at start.
+// Spec: SNC-3, SNC-5, ENG-11
+#[test]
+fn a_database_from_before_sync_opens_and_starts_sync() {
+    use diesel_migrations::MigrationHarness;
+    let dir = std::env::temp_dir().join(format!("wallstreet-upgrade-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(db::FILE_NAME);
+    {
+        let mut c = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+        c.batch_execute("PRAGMA journal_mode = WAL;").unwrap();
+        for m in c.pending_migrations(db::MIGRATIONS).unwrap().iter().take(2) {
+            c.run_migration(m.as_ref()).unwrap();
+        }
+        c.batch_execute(
+            r#"INSERT INTO meta VALUES ('ledger.version', '3'), ('market.updated_at', '1700000000');
+               INSERT INTO transactions VALUES ('D:1', '1', 'D', '2024-01-02', '2024-01-03', 'buy', 'KØBT', 'Fund æøå', 'IE00B4L5Y983', '', 1500000, 1500000, 1500000, NULL, '9', -100000, 'DKK', 2900, 0, 'tekst');
+               INSERT INTO imports (file_name, imported_at, rows, added, updated) VALUES ('a.csv', 1700000000, 1, 1, 0);
+               INSERT INTO market_prices VALUES ('IE00B4L5Y983', 2024, 135056, 181.04, 'EUR', 7.4601, '2024-12-30', 'SXRT.DE');
+               INSERT INTO settings VALUES ('reader.openrouter_api_key', 'sk-or-1'), ('reader.provider', 'openRouter');
+               INSERT INTO chats VALUES ('c1', 'Lager', 1, 2);
+               INSERT INTO chat_messages (chat_id, body, model, created_at) VALUES ('c1', '{"role":"user","content":"hej"}', NULL, 1);
+               INSERT INTO chat_items (chat_id, body, created_at) VALUES ('c1', '{"kind":"proposal","id":1,"summary":"s","lost":"l","state":"proposed"}', 1);
+               INSERT INTO analyst_changes (chat_id, item_id, action, before, after, state, created_at) VALUES ('c1', 1, '{"action":"setPrice"}', 'null', NULL, 'proposed', 1);"#,
+        )
+        .unwrap();
+    }
+    let mut c = db::open(&path).unwrap();
+    assert_eq!(store::problem(), None, "sync's record was made");
+    assert!(!store::restored_by_marker(&mut c, &path).unwrap());
+    store::ensure_device(&mut c, super::wire::generate_keys, "Phone", 1).unwrap();
+    store::write_marker(&mut c, &path).unwrap();
+    let l = db::load(&mut c).unwrap();
+    assert_eq!(l.transactions.len(), 1);
+    assert_eq!(l.imports.len(), 1);
+    assert_eq!(db::load_settings(&mut c).unwrap().openrouter_api_key.as_deref(), Some("sk-or-1"));
+    let chat = crate::chats::load(&mut c, "c1").unwrap();
+    let crate::chats::ChatItem::Proposal { id, .. } = &chat.items[0] else { panic!("{:?}", chat.items) };
+    assert_eq!(crate::chats::change(&mut c, id).unwrap().state, "proposed");
+    let ch = all_changes(&mut c);
+    for t in ["transactions", "imports", "market_prices", "settings", "chats", "chat_messages", "chat_items", "analyst_changes", "meta", "tandem_members"] {
+        assert!(ch.iter().any(|x| x.tbl == t), "{t} is recorded for sync");
+    }
+    // And again, as on the next start.
+    drop(c);
+    let mut c = db::open(&path).unwrap();
+    assert!(!store::restored_by_marker(&mut c, &path).unwrap());
+    drop(c);
+    let _ = std::fs::remove_dir_all(&dir);
+}

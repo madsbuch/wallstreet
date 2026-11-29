@@ -616,6 +616,7 @@ fn data_dir(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>> {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            sync::background::app_started();
             let dir = data_dir(app)?;
             std::fs::create_dir_all(&dir)?;
             // Spec: ENG-11, ENG-12
@@ -624,12 +625,21 @@ pub fn run() {
             if db::is_new(&mut conn)? {
                 db::migrate_from_json(&mut conn, &dir)?;
             }
-            // Spec: tandem.SYN-16
-            if sync::store::restored_by_marker(&mut conn, &db_path)? {
-                sync::store::start_over(&mut conn)?;
+            // Sync failing to start never keeps the app from opening: it runs
+            // without sync, and Settings → Sync says why.
+            let sync_ready = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
+                // Spec: tandem.SYN-16
+                if sync::store::restored_by_marker(&mut conn, &db_path)? {
+                    sync::store::start_over(&mut conn)?;
+                }
+                sync::store::ensure_device(&mut conn, sync::wire::generate_keys, &sync::device_name(), now_unix() as i64)?;
+                sync::store::write_marker(&mut conn, &db_path)
+            }));
+            match sync_ready {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => sync::store::note_problem(e),
+                Err(_) => sync::store::note_problem("it stopped while starting"),
             }
-            sync::store::ensure_device(&mut conn, sync::wire::generate_keys, &sync::device_name(), now_unix() as i64)?;
-            sync::store::write_marker(&mut conn, &db_path)?;
             let ledger = db::load(&mut conn)?;
             let settings = db::load_settings(&mut conn)?;
             app.manage(AppState {
@@ -640,8 +650,10 @@ pub fn run() {
                 analyst: analyst::Runtime::default(),
                 sync: std::sync::Arc::default(),
             });
-            let host = std::sync::Arc::new(sync::app::AppHost { app: app.handle().clone(), data_dir: dir.clone() });
-            app.state::<AppState>().sync.start(host, dir);
+            if sync::store::problem().is_none() {
+                let host = std::sync::Arc::new(sync::app::AppHost { app: app.handle().clone(), data_dir: dir.clone() });
+                app.state::<AppState>().sync.start(host, dir);
+            }
             #[cfg(target_os = "macos")]
             menu::install(app)?;
             Ok(())

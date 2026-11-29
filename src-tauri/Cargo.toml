@@ -58,5 +58,7 @@ jni = "0.21"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# Unwind, so a panic in one of sync's threads or tasks ends that task, not the
+# app, and the Android worker's JNI call can catch one.
+panic = "unwind"
 strip = true
