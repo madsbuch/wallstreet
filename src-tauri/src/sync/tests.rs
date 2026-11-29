@@ -666,3 +666,36 @@ fn a_database_from_before_sync_opens_and_starts_sync() {
     drop(c);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A device whose rows were recorded all at once (as on its first start with
+/// sync, when every existing row gets the same change number) sends all of them,
+/// however many batches that takes.
+// Spec: tandem.SYN-1, tandem.SYN-2
+#[test]
+fn rows_recorded_together_all_arrive() {
+    let mac = TestHost::new("Mac");
+    {
+        let mut c = mac.db.lock().unwrap();
+        // Rows written before sync existed: the triggers are quiet, then sync
+        // records them all at once.
+        c.batch_execute("UPDATE tandem_clock SET applying = 1").unwrap();
+        for i in 0..1234 {
+            c.batch_execute(&format!(
+                "INSERT INTO transactions VALUES ('D:{i}', '{i}', 'D', '2024-01-02', '2024-01-03', 'buy', 'KØBT', 'F', 'IE00B4L5Y983', '', 1, 1, NULL, NULL, '', -1, 'DKK', 0, 0, '')"
+            ))
+            .unwrap();
+            c.batch_execute(&format!("INSERT INTO fx_reference VALUES ('EUR', '2020-{i:05}', {i})")).unwrap();
+        }
+        c.batch_execute("UPDATE tandem_clock SET applying = 0").unwrap();
+        store::reconcile(&mut c).unwrap();
+        // As the first release with sync recorded them: all under one number.
+        c.batch_execute("UPDATE tandem_rows SET seq = (SELECT seq FROM tandem_clock)").unwrap();
+    }
+    let phone = TestHost::new("Phone");
+    mac.codes.lock().unwrap().insert("t".into(), CodeRole::Invite);
+    let (p, m) = talk(&phone, &mac, Intent::Pair { token: "t".into() }, Some(&mac.key()), Some(CodeRole::Invite));
+    assert!(p.is_ok() && m.is_ok(), "{p:?} {m:?}");
+    let l = db::load(&mut phone.db.lock().unwrap()).unwrap();
+    assert_eq!(l.transactions.len(), 1234, "every transaction arrived");
+    assert_eq!(l.fx_reference["EUR"].len(), 1234);
+}

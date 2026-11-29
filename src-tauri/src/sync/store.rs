@@ -254,13 +254,15 @@ pub fn reconcile(c: &mut SqliteConnection) -> DbResult<()> {
         c.batch_execute(&format!("{TICK};"))?;
         for t in &tables {
             let tbl = literal(&t.name);
+            // Each row gets a change number of its own, so they go out in batches.
             let sql = format!(
                 "INSERT INTO tandem_rows (tbl, pk, hlc, site, seq, deleted, val)
-                 SELECT {tbl}, r.pk, k.hlc, k.site, k.seq, 0, r.val
+                 SELECT {tbl}, r.pk, k.hlc, k.site, k.seq + ROW_NUMBER() OVER (ORDER BY r.pk), 0, r.val
                  FROM (SELECT {pk} AS pk, {val} AS val FROM {on}) AS r, tandem_clock AS k
                  WHERE NOT EXISTS (SELECT 1 FROM tandem_rows x WHERE x.tbl = {tbl} AND x.pk = r.pk AND x.deleted = 0 AND x.val = r.val)
                  ON CONFLICT (tbl, pk) DO UPDATE SET hlc = excluded.hlc, site = excluded.site, seq = excluded.seq, deleted = 0,
                    val = excluded.val, prev_hlc = NULL, prev_site = NULL, prev_seq = NULL;
+                 UPDATE tandem_clock SET seq = max(seq, (SELECT coalesce(max(seq), 0) FROM tandem_rows));
                  UPDATE tandem_rows SET deleted = 1, hlc = (SELECT hlc FROM tandem_clock), site = (SELECT site FROM tandem_clock),
                    seq = (SELECT seq FROM tandem_clock), prev_hlc = NULL, prev_site = NULL, prev_seq = NULL
                  WHERE tbl = {tbl} AND deleted = 0 AND pk NOT IN (SELECT {pk} FROM {on});",
@@ -541,7 +543,26 @@ pub fn export(c: &mut SqliteConnection, since: i64, limit: i64) -> DbResult<(Vec
         .bind::<BigInt, _>(limit + 1)
         .load(c)?;
         let more = rows.len() as i64 > limit;
-        let rows: Vec<ChangeRow> = rows.into_iter().take(limit as usize).collect();
+        let mut rows: Vec<ChangeRow> = rows.into_iter().take(limit as usize).collect();
+        // A batch never ends partway through rows that share a change number:
+        // the next one starts after that number, so the rest would never be sent.
+        if more && let Some(last) = rows.last().map(|r| r.seq) {
+            rows.retain(|r| r.seq != last);
+            let rest: Vec<ChangeRow> =
+                diesel::sql_query("SELECT tbl, pk, hlc, site, seq, deleted, val FROM tandem_rows WHERE seq = ?1 ORDER BY tbl, pk")
+                    .bind::<BigInt, _>(last)
+                    .load(c)?;
+            rows.extend(rest);
+        }
+        let more = more && {
+            let last = rows.last().map(|r| r.seq).unwrap_or(since);
+            #[derive(QueryableByName)]
+            struct N {
+                #[diesel(sql_type = BigInt)]
+                n: i64,
+            }
+            diesel::sql_query("SELECT count(*) AS n FROM tandem_rows WHERE seq > ?1").bind::<BigInt, _>(last).get_result::<N>(c)?.n > 0
+        };
         let upto = rows.last().map(|r| r.seq).unwrap_or(since);
         // Once a deletion is sent, writing the row back is a change of its own.
         diesel::sql_query("UPDATE tandem_rows SET prev_hlc = NULL, prev_site = NULL, prev_seq = NULL WHERE seq > ?1 AND seq <= ?2 AND prev_hlc IS NOT NULL")
