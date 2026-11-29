@@ -598,6 +598,9 @@ fn two_running_devices_pair_and_sync_over_tcp() {
         assert_eq!(status.devices.len(), 2);
         let phone_seen = status.devices.iter().find(|d| !d.this_device).unwrap();
         assert!(phone_seen.last_reached_us.is_some(), "the Mac saw the phone reach it");
+        assert!(phone_seen.last_synced.is_some(), "and synced with it");
+        let mac_seen = phone_rt.status().unwrap().devices.into_iter().find(|d| !d.this_device).unwrap();
+        assert!(mac_seen.last_synced.is_some(), "the phone says when it last synced with the Mac");
         let check = phone_rt.check().await.unwrap();
         assert!(check.devices.iter().any(|d| d.name == "Mac" && d.reached), "{check:?}");
     });

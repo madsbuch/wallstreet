@@ -484,11 +484,8 @@ pub fn note_addresses(c: &mut SqliteConnection, key: &str, device_id: &str, foun
 /// A sync with `key` finished (`error: None`) or failed.
 pub fn note_sync(c: &mut SqliteConnection, key: &str, device_id: &str, now: i64, error: Option<&str>) -> DbResult<()> {
     upsert_peer(c, key, device_id)?;
-    let sql = if error.is_none() {
-        "UPDATE tandem_peers SET last_synced = ?2, last_error = NULL WHERE public_key = ?1"
-    } else {
-        "UPDATE tandem_peers SET last_error = ?3 WHERE public_key = ?1"
-    };
+    // Every bound value is used: SQLite refuses a value with no place to go.
+    let sql = "UPDATE tandem_peers SET last_synced = CASE WHEN ?3 IS NULL THEN ?2 ELSE last_synced END, last_error = ?3 WHERE public_key = ?1";
     diesel::sql_query(sql)
         .bind::<Text, _>(key)
         .bind::<BigInt, _>(now)
